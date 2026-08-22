@@ -1,0 +1,29 @@
+{
+  "name": "tencent-mcp",
+  "version": "0.1.0",
+  "description": "Unified Tencent Cloud MCP server exposing Tencent Cloud SDK operations as MCP tools",
+  "type": "module",
+  "bin": {
+    "tencent-mcp": "./dist/index.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc",
+    "start": "node dist/index.js",
+    "dev": "tsx src/index.ts",
+    "test": "tsx test/smoke.ts"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.30.0",
+    "cos-nodejs-sdk-v5": "^3.0.0",
+    "tencentcloud-sdk-nodejs": "^4.1.297"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.6.0"
+  },
+  "license": "MIT"
+}
