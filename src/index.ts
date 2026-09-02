@@ -16,9 +16,11 @@ import {
 } from "./sdk.js";
 import { SafetyPolicy } from "./policy.js";
 import { auditCall, auditLogger } from "./audit.js";
-import { classifySql, SqlClassification } from "./sqlguard.js";
+import { classifySql } from "./sqlguard.js";
 import { runWedataWorkflow } from "./wedata.js";
 import { getLogger } from "./log.js";
+import { getMetadataContext, loadMetadata } from "./metadata.js";
+import { createApproval, isApprovalCredentialsConfigured, sqlFingerprint } from "./approval.js";
 import { Buffer } from "node:buffer";
 
 const TOOLS: Tool[] = [
@@ -76,7 +78,7 @@ const TOOLS: Tool[] = [
   {
     name: "run_dlc_sql",
     description:
-      "Run a SQL query on Tencent DLC (Data Lake Compute). Safe statements (SELECT, SHOW, DESCRIBE/DESC, EXPLAIN, USE, LIST, WITH) run automatically. Dangerous statements (INSERT, UPDATE, DELETE, TRUNCATE, DROP, ALTER, CREATE, MERGE, GRANT, and other DDL/DML/DCL) require explicit confirmation: set confirm=true to proceed. The SQL is submitted via CreateTask, polled to completion, and (for read queries) the result rows are returned. All calls are audited.",
+      "Run a SQL query on Tencent DLC (Data Lake Compute). Safe statements (SELECT, SHOW, DESCRIBE/DESC, EXPLAIN, USE, LIST, WITH) run automatically. Dangerous statements (INSERT, UPDATE, DELETE, TRUNCATE, DROP, ALTER, CREATE, MERGE, GRANT, and other DDL/DML/DCL) require the exact confirmation token confirm=CONFIRM. The SQL is submitted via CreateTask, polled to completion, and (for read queries) the result rows are returned. All calls are audited.",
     inputSchema: {
       type: "object",
       properties: {
@@ -86,11 +88,6 @@ const TOOLS: Tool[] = [
         database: { type: "string", description: "Database name to run the SQL against (optional)." },
         catalog: { type: "string", description: "Data source / catalog name (default 'DataLakeCatalog')." },
         resource_group_name: { type: "string", description: "DLC resource group name for the engine (optional; defaults to engine default)." },
-        confirm: {
-          type: "boolean",
-          description:
-            "Set to true to explicitly confirm execution of a non-readonly SQL statement such as DELETE, TRUNCATE, DROP, INSERT, UPDATE. Required for dangerous statements; ignored for safe SELECT/SHOW queries.",
-        },
         max_rows: {
           type: "number",
           description: "Maximum result rows to return for read queries (default 1000).",
@@ -108,6 +105,12 @@ const TOOLS: Tool[] = [
     name: "get_audit_policy",
     description:
       "Return the current safety policy configuration: readonly action prefixes, denied (dangerous) prefixes, and explicitly allowed mutation actions.",
+    inputSchema: { type: "object", properties: {}, required: [] },
+  },
+  {
+    name: "get_metadata_context",
+    description:
+      "Return the local metadata.md context used to supply default Tencent Cloud, WeData, and DLC values. The file is reloaded when it changes.",
     inputSchema: { type: "object", properties: {}, required: [] },
   },
   {
@@ -187,6 +190,11 @@ function b64decode(value: string): string {
   return Buffer.from(value, "base64").toString("utf8");
 }
 
+function metadataValue(value: unknown): string | undefined {
+  if (typeof value !== "string" || value.trim() === "") return undefined;
+  return value;
+}
+
 const DLC_SQL_ACTIONS = new Set([
   "CreateTask",
   "CreateTaskSync",
@@ -248,25 +256,6 @@ function stripGuardKeys(params: Record<string, unknown>): Record<string, unknown
     out[k] = v;
   }
   return out;
-}
-
-function confirmationRequired(cls: SqlClassification, sql: string) {
-  return fail(
-    JSON.stringify(
-      {
-        status: "confirmation_required",
-        classification: cls.risk,
-        dangerous_keywords: cls.dangerousKeywords,
-        statement_count: cls.statements.length,
-        sql,
-        message:
-          "This SQL statement is not read-only and requires explicit approval. " +
-          "Re-invoke with confirm=true to proceed.",
-      },
-      null,
-      2,
-    ),
-  );
 }
 
 const DLC_TASK_STATES: Record<number, string> = {
@@ -525,20 +514,28 @@ async function handleTool(name: string, args: Record<string, any>) {
     case "get_audit_policy": {
       return ok(policy.configSummary());
     }
+    case "get_metadata_context": {
+      try {
+        return ok(await getMetadataContext());
+      } catch (err) {
+        return fail(err instanceof Error ? err.message : String(err));
+      }
+    }
     case "run_dlc_sql": {
+      const metadata = await loadMetadata();
+      const dlc = metadata.dlc ?? {};
       const sql = String(args.sql ?? "");
       if (!sql.trim()) {
         return fail("run_dlc_sql requires a non-empty 'sql' parameter.");
       }
       const cls = classifySql(sql);
-      const confirmed = args.confirm === true || args.confirm === "true" || args.confirm === 1;
-      const region = args.region ? String(args.region) : defaultRegion();
+      const region = args.region ? String(args.region) : metadataValue(dlc.region) ?? metadataValue(metadata.defaults?.region) ?? defaultRegion();
       const maxRows = Number(args.max_rows ?? 1000);
       const timeoutMs = Number(args.timeout_ms ?? 600000);
 
       const auditParams = { ...args, sql, classification: cls.risk, dangerous_keywords: cls.dangerousKeywords };
       const started = Date.now();
-      if (cls.risk !== "safe" && !confirmed) {
+      if (cls.risk !== "safe") {
         await auditCall({
           service: "dlc",
           action: "run_dlc_sql",
@@ -546,19 +543,35 @@ async function handleTool(name: string, args: Record<string, any>) {
           region,
           allowed: false,
           readonly: false,
-          reason: `dangerous SQL requires confirmation (${cls.dangerousKeywords.join(",")})`,
+          reason: `dangerous SQL requires authenticated human approval (${cls.dangerousKeywords.join(",")})`,
           durationMs: Date.now() - started,
           outcome: "blocked",
         });
-        return confirmationRequired(cls, sql);
+        const approval = createApproval("run_dlc_sql", sql, () => runDlcSql(sql, {
+          dataEngineName: args.data_engine_name ? String(args.data_engine_name) : metadataValue(dlc.data_engine_name),
+          dataEngineId: args.data_engine_id ? String(args.data_engine_id) : metadataValue(dlc.data_engine_id),
+          database: args.database ? String(args.database) : metadataValue(dlc.database),
+          catalog: args.catalog ? String(args.catalog) : metadataValue(dlc.catalog),
+          resourceGroupName: args.resource_group_name ? String(args.resource_group_name) : metadataValue(dlc.resource_group_name),
+          maxRows,
+          timeoutMs,
+          region,
+        }));
+        return fail(JSON.stringify({
+          status: "human_approval_required",
+          approval_id: approval.id,
+          approval_url: `/approvals/${approval.id}`,
+          sql_sha256: sqlFingerprint(sql),
+          message: "A human must review and approve this exact SQL through the authenticated approval endpoint before it can execute.",
+        }, null, 2));
       }
       try {
         const summary = await runDlcSql(sql, {
-          dataEngineName: args.data_engine_name ? String(args.data_engine_name) : undefined,
-          dataEngineId: args.data_engine_id ? String(args.data_engine_id) : undefined,
-          database: args.database ? String(args.database) : undefined,
-          catalog: args.catalog ? String(args.catalog) : undefined,
-          resourceGroupName: args.resource_group_name ? String(args.resource_group_name) : undefined,
+          dataEngineName: args.data_engine_name ? String(args.data_engine_name) : metadataValue(dlc.data_engine_name),
+          dataEngineId: args.data_engine_id ? String(args.data_engine_id) : metadataValue(dlc.data_engine_id),
+          database: args.database ? String(args.database) : metadataValue(dlc.database),
+          catalog: args.catalog ? String(args.catalog) : metadataValue(dlc.catalog),
+          resourceGroupName: args.resource_group_name ? String(args.resource_group_name) : metadataValue(dlc.resource_group_name),
           maxRows,
           timeoutMs,
           region,
@@ -593,8 +606,10 @@ async function handleTool(name: string, args: Record<string, any>) {
       }
     }
     case "run_wedata_workflow": {
+      const metadata = await loadMetadata();
+      const wedata = metadata.wedata ?? {};
       const mode = String(args.mode ?? "run") === "monitor" ? "monitor" : "run";
-      const workflowId = args.workflow_id ? String(args.workflow_id) : undefined;
+      const workflowId = args.workflow_id ? String(args.workflow_id) : metadataValue(wedata.workflow_id);
       const workflowExecutionId = args.workflow_execution_id ? String(args.workflow_execution_id) : undefined;
       if (mode === "monitor" && !workflowExecutionId) {
         return fail("run_wedata_workflow in monitor mode requires workflow_execution_id.");
@@ -602,13 +617,13 @@ async function handleTool(name: string, args: Record<string, any>) {
       if (mode === "run" && !workflowId) {
         return fail("run_wedata_workflow in run mode requires workflow_id (or use mode=monitor with workflow_execution_id).");
       }
-      const region = args.region ? String(args.region) : undefined;
+      const region = args.region ? String(args.region) : metadataValue(wedata.region) ?? metadataValue(metadata.defaults?.region) ?? defaultRegion();
       const started = Date.now();
       try {
         const result = await runWedataWorkflow({
           mode,
-          projectId: args.project_id ? String(args.project_id) : undefined,
-          projectName: args.project_name ? String(args.project_name) : undefined,
+          projectId: args.project_id ? String(args.project_id) : metadataValue(wedata.project_id),
+          projectName: args.project_name ? String(args.project_name) : metadataValue(wedata.project_name),
           workflowId,
           workflowExecutionId,
           taskIds: Array.isArray(args.task_ids) ? args.task_ids.map(String) : undefined,
@@ -677,8 +692,7 @@ async function handleTool(name: string, args: Record<string, any>) {
         const joinedSql = sqls.filter(Boolean).join(";");
         if (joinedSql.trim() !== "") {
           const cls = classifySql(joinedSql);
-          const confirmed = params.confirm === true || params.confirm === "true" || params.confirm === 1;
-          if (cls.risk !== "safe" && !confirmed) {
+          if (cls.risk !== "safe") {
             await auditCall({
               service,
               action,
@@ -686,11 +700,24 @@ async function handleTool(name: string, args: Record<string, any>) {
               region,
               allowed: false,
               readonly: false,
-              reason: `dangerous SQL requires confirmation (${cls.dangerousKeywords.join(",")})`,
+              reason: `dangerous SQL requires authenticated human approval (${cls.dangerousKeywords.join(",")})`,
               durationMs: Date.now() - started,
               outcome: "blocked",
             });
-            return confirmationRequired(cls, joinedSql);
+            if (!isApprovalCredentialsConfigured()) {
+              return fail("Dangerous SQL is disabled because human approval credentials are not configured.");
+            }
+            const approval = createApproval(`call_tencent_api ${service}:${action}`, joinedSql, async () => {
+              const result = await callTencentApi(service, action, sanitizedParams, region);
+              return result.response;
+            });
+            return fail(JSON.stringify({
+              status: "human_approval_required",
+              approval_id: approval.id,
+              approval_url: `/approvals/${approval.id}`,
+              sql_sha256: sqlFingerprint(joinedSql),
+              message: "A human must review and approve this exact SQL through the authenticated approval endpoint before it can execute.",
+            }, null, 2));
           }
         }
       }

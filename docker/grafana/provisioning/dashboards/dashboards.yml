@@ -5,8 +5,8 @@ providers:
     orgId: 1
     folder: "Tencent MCP"
     type: file
-    disableDeletion: false
+    disableDeletion: true
     allowUiUpdates: true
-    updateIntervalSeconds: 30
+    updateIntervalSeconds: 60
     options:
       path: /etc/grafana/provisioning/dashboards

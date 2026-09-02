@@ -1,13 +1,14 @@
 {
   "uid": "tencent-mcp-audit",
-  "title": "Tencent MCP - Audit & Activity",
-  "tags": ["tencent-mcp", "audit"],
+  "title": "Tencent MCP - Operations",
+  "description": "A live operational view of Tencent MCP traffic, safety decisions, WeData failures, and application errors.",
+  "tags": ["tencent-mcp", "operations", "audit"],
   "timezone": "browser",
   "schemaVersion": 39,
-  "version": 3,
-  "refresh": "30s",
+  "version": 4,
+  "refresh": "15s",
   "time": {
-    "from": "now-24h",
+    "from": "now-7d",
     "to": "now"
   },
   "templating": {
@@ -16,10 +17,7 @@
         "name": "service",
         "type": "query",
         "datasource": { "type": "loki", "uid": "loki" },
-        "query": {
-          "query": "label_values({job=\"tencent-mcp-audit\"}, service)",
-          "refId": "S"
-        },
+        "query": "label_values({job=\"tencent-mcp-audit\"}, service)",
         "label": "Service",
         "includeAll": true,
         "allValue": ".*",
@@ -29,10 +27,7 @@
         "name": "outcome",
         "type": "query",
         "datasource": { "type": "loki", "uid": "loki" },
-        "query": {
-          "query": "label_values({job=\"tencent-mcp-audit\"}, outcome)",
-          "refId": "O"
-        },
+        "query": "label_values({job=\"tencent-mcp-audit\"}, outcome)",
         "label": "Outcome",
         "includeAll": true,
         "allValue": ".*",
@@ -44,9 +39,10 @@
     {
       "id": 1,
       "type": "stat",
-      "title": "Total API calls",
+      "title": "API calls",
+      "description": "All audited Tencent Cloud API calls in the selected time range.",
       "datasource": { "type": "loki", "uid": "loki" },
-      "gridPos": { "h": 4, "w": 4, "x": 0, "y": 0 },
+      "gridPos": { "h": 4, "w": 6, "x": 0, "y": 0 },
       "fieldConfig": {
         "defaults": {
           "color": { "mode": "palette-classic" },
@@ -56,7 +52,7 @@
         },
         "overrides": []
       },
-      "options": { "reduceOptions": { "values": false, "calcs": ["lastNotNull"] }, "textMode": "value" },
+      "options": { "colorMode": "background", "graphMode": "area", "reduceOptions": { "values": false, "calcs": ["lastNotNull"] }, "textMode": "value" },
       "targets": [
         {
           "expr": "sum(count_over_time({job=\"tencent-mcp-audit\", service=~\"$service\", outcome=~\"$outcome\"}[$__range]))",
@@ -70,9 +66,10 @@
     {
       "id": 2,
       "type": "stat",
-      "title": "Errors",
+      "title": "Failed calls",
+      "description": "API calls that returned an error.",
       "datasource": { "type": "loki", "uid": "loki" },
-      "gridPos": { "h": 4, "w": 4, "x": 4, "y": 0 },
+      "gridPos": { "h": 4, "w": 6, "x": 6, "y": 0 },
       "fieldConfig": {
         "defaults": {
           "color": { "mode": "fixed", "fixedColor": "red" },
@@ -82,7 +79,7 @@
         },
         "overrides": []
       },
-      "options": { "reduceOptions": { "values": false, "calcs": ["lastNotNull"] }, "textMode": "value" },
+      "options": { "colorMode": "background", "graphMode": "area", "reduceOptions": { "values": false, "calcs": ["lastNotNull"] }, "textMode": "value" },
       "targets": [
         {
           "expr": "sum(count_over_time({job=\"tencent-mcp-audit\", service=~\"$service\", outcome=\"error\"}[$__range]))",
@@ -96,9 +93,10 @@
     {
       "id": 3,
       "type": "stat",
-      "title": "Blocked (safety policy)",
+      "title": "Blocked by policy",
+      "description": "Requests denied by the deny-by-default safety policy.",
       "datasource": { "type": "loki", "uid": "loki" },
-      "gridPos": { "h": 4, "w": 4, "x": 8, "y": 0 },
+      "gridPos": { "h": 4, "w": 6, "x": 12, "y": 0 },
       "fieldConfig": {
         "defaults": {
           "color": { "mode": "fixed", "fixedColor": "orange" },
@@ -108,7 +106,7 @@
         },
         "overrides": []
       },
-      "options": { "reduceOptions": { "values": false, "calcs": ["lastNotNull"] }, "textMode": "value" },
+      "options": { "colorMode": "background", "graphMode": "area", "reduceOptions": { "values": false, "calcs": ["lastNotNull"] }, "textMode": "value" },
       "targets": [
         {
           "expr": "sum(count_over_time({job=\"tencent-mcp-audit\", service=~\"$service\", outcome=\"blocked\"}[$__range]))",
@@ -122,9 +120,10 @@
     {
       "id": 4,
       "type": "timeseries",
-      "title": "Calls over time by outcome",
+      "title": "Traffic over time",
+      "description": "Audit volume grouped by success, error, and policy decision.",
       "datasource": { "type": "loki", "uid": "loki" },
-      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 4 },
+      "gridPos": { "h": 9, "w": 16, "x": 0, "y": 4 },
       "fieldConfig": {
         "defaults": {
           "unit": "short",
@@ -136,7 +135,7 @@
       "options": { "legend": { "displayMode": "list", "placement": "bottom", "calcs": ["sum", "max"] } },
       "targets": [
         {
-          "expr": "sum by (outcome) (rate(count_over_time({job=\"tencent-mcp-audit\", service=~\"$service\", outcome=~\"$outcome\"}[$__interval])[$__rate_interval:]))",
+          "expr": "sum by (outcome) (count_over_time({job=\"tencent-mcp-audit\", service=~\"$service\", outcome=~\"$outcome\"}[$__interval]))",
           "legendFormat": "{{outcome}}",
           "refId": "A",
           "datasource": { "type": "loki", "uid": "loki" },
@@ -150,9 +149,10 @@
     {
       "id": 5,
       "type": "piechart",
-      "title": "Share by service",
+      "title": "Traffic by service",
+      "description": "Which Tencent Cloud services are receiving the most calls.",
       "datasource": { "type": "loki", "uid": "loki" },
-      "gridPos": { "h": 8, "w": 6, "x": 12, "y": 4 },
+      "gridPos": { "h": 9, "w": 8, "x": 16, "y": 4 },
       "fieldConfig": {
         "defaults": {
           "unit": "short",
@@ -181,7 +181,7 @@
       "type": "logs",
       "title": "Recent audit entries",
       "datasource": { "type": "loki", "uid": "loki" },
-      "gridPos": { "h": 12, "w": 18, "x": 0, "y": 12 },
+      "gridPos": { "h": 12, "w": 24, "x": 0, "y": 12 },
       "fieldConfig": {
         "defaults": {
           "mappings": [],
@@ -210,6 +210,93 @@
           "editorMode": "code",
           "queryType": "range",
           "range": true
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "logs",
+      "title": "WeData failures",
+      "datasource": { "type": "loki", "uid": "loki" },
+      "gridPos": { "h": 10, "w": 12, "x": 0, "y": 24 },
+      "fieldConfig": { "defaults": { "custom": {} }, "overrides": [] },
+      "options": {
+        "showTime": true,
+        "showLabels": false,
+        "sortOrder": "Descending",
+        "wrapLogMessage": true,
+        "prettifyLogMessage": true,
+        "enableLogDetails": true,
+        "hideEmptyLogs": true
+      },
+      "targets": [
+        {
+          "expr": "{job=\"tencent-mcp-audit\", service=\"wedata\", outcome=\"error\"} | json",
+          "refId": "A",
+          "datasource": { "type": "loki", "uid": "loki" },
+          "editorMode": "code",
+          "queryType": "range",
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "type": "logs",
+      "title": "Application errors",
+      "datasource": { "type": "loki", "uid": "loki" },
+      "gridPos": { "h": 10, "w": 12, "x": 12, "y": 24 },
+      "fieldConfig": { "defaults": { "custom": {} }, "overrides": [] },
+      "options": {
+        "showTime": true,
+        "showLabels": false,
+        "sortOrder": "Descending",
+        "wrapLogMessage": true,
+        "prettifyLogMessage": true,
+        "enableLogDetails": true,
+        "hideEmptyLogs": true
+      },
+      "targets": [
+        {
+          "expr": "{job=\"tencent-mcp\", level=\"error\"} | json",
+          "refId": "A",
+          "datasource": { "type": "loki", "uid": "loki" },
+          "editorMode": "code",
+          "queryType": "range",
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "type": "stat",
+      "title": "WeData failures",
+      "description": "Failed WeData API calls in the selected time range.",
+      "datasource": { "type": "loki", "uid": "loki" },
+      "gridPos": { "h": 4, "w": 6, "x": 18, "y": 0 },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "fixed", "fixedColor": "red" },
+          "unit": "short",
+          "mappings": [],
+          "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }, { "color": "red", "value": 1 }] }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "area",
+        "justifyMode": "center",
+        "reduceOptions": { "values": false, "calcs": ["lastNotNull"] },
+        "textMode": "auto"
+      },
+      "targets": [
+        {
+          "expr": "sum(count_over_time({job=\"tencent-mcp-audit\", service=\"wedata\", outcome=\"error\"}[$__range]))",
+          "refId": "A",
+          "datasource": { "type": "loki", "uid": "loki" },
+          "editorMode": "code",
+          "queryType": "range"
         }
       ]
     }

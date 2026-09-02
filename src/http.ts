@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { getLogger } from "./log.js";
+import { authenticateApproval, consumeApproval, getApproval, isApprovalCredentialsConfigured, sqlFingerprint } from "./approval.js";
 
 export interface HttpServerOptions {
   port: number;
@@ -10,6 +11,17 @@ export interface HttpServerOptions {
   basePath: string;
   idleTimeoutMs: number;
   createCore: () => Server;
+}
+
+function sendJson(res: ServerResponse, status: number, body: unknown): void {
+  res.writeHead(status, { "content-type": "application/json" });
+  res.end(JSON.stringify(body));
+}
+
+async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> {
+  let body = "";
+  for await (const chunk of req) body += chunk;
+  return body ? JSON.parse(body) : {};
 }
 
 interface Session {
@@ -91,6 +103,56 @@ export function startHttpServer(options: HttpServerOptions): Promise<{ close: ()
           time: new Date().toISOString(),
         }),
       );
+      return;
+    }
+
+    const approvalMatch = path.match(/^\/approvals\/([^/]+)$/);
+    if (approvalMatch) {
+      if (!isApprovalCredentialsConfigured()) {
+        sendJson(res, 503, { error: "human_approval_not_configured" });
+        return;
+      }
+      if (!authenticateApproval(req.headers.authorization)) {
+        res.setHeader("www-authenticate", 'Basic realm="Tencent MCP approvals"');
+        sendJson(res, 401, { error: "human_authentication_required" });
+        return;
+      }
+      const id = approvalMatch[1];
+      const approval = getApproval(id);
+      if (!approval) {
+        sendJson(res, 404, { error: "approval_not_found_or_expired" });
+        return;
+      }
+      if (method === "GET") {
+        sendJson(res, 200, {
+          id: approval.id,
+          operation: approval.operation,
+          sql: approval.sql,
+          sql_sha256: sqlFingerprint(approval.sql),
+          created_at: approval.createdAt,
+          expires_at: new Date(approval.expiresAt).toISOString(),
+        });
+        return;
+      }
+      if (method === "POST") {
+        const body = await readJson(req);
+        if (body.approve !== true) {
+          sendJson(res, 400, { error: "approval_requires_approve_true" });
+          return;
+        }
+        const consumed = consumeApproval(id);
+        if (!consumed) {
+          sendJson(res, 404, { error: "approval_not_found_or_already_used" });
+          return;
+        }
+        try {
+          sendJson(res, 200, { approved: true, id, result: await consumed.execute() });
+        } catch (error) {
+          sendJson(res, 500, { approved: true, id, error: error instanceof Error ? error.message : String(error) });
+        }
+        return;
+      }
+      sendJson(res, 405, { error: "method_not_allowed" });
       return;
     }
 

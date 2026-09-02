@@ -1,5 +1,11 @@
 node_modules/
 dist/
 *.log
+*.ndjson
+logs/
 .env
 .env.*
+creds/credentials.json
+creds/*.credential
+opencode.json
+.opencode/

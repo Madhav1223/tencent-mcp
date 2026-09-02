@@ -12,11 +12,12 @@ gateway, but for Tencent Cloud: one server, every service.
 - **`list_service_actions`** - list versions and actions for a service.
 - **`get_caller_identity`** - verify credentials and account (via STS).
 - **`get_audit_policy`** - inspect the active safety policy.
+- **`get_metadata_context`** - inspect the local `metadata.md` defaults and context.
 - **`run_dlc_sql`** - run SQL on Tencent DLC (Data Lake Compute). Read-only
   statements (`SELECT`, `SHOW`, `DESCRIBE`/`DESC`, `EXPLAIN`, `USE`, `LIST`) run
   automatically and return result rows. Non-readonly statements
   (`INSERT`, `UPDATE`, `DELETE`, `TRUNCATE`, `DROP`, `ALTER`, `CREATE`, `MERGE`,
-  `GRANT`, and other DDL/DML/DCL) require an explicit `confirm: true` flag.
+  `GRANT`, and other DDL/DML/DCL) require authenticated human approval.
 - **`run_wedata_workflow`** - run/monitor a WeData workflow and report pass/fail.
   On failure it pulls error codes + log tail and produces a rule-based **Root
   Cause Analysis (RCA)** for users.
@@ -28,14 +29,71 @@ gateway, but for Tencent Cloud: one server, every service.
   a docker volume **and** pushed to a lightweight **Loki + Grafana** stack
   (ELK available as an opt-in alternative).
 
-## Quick start (Docker)
+## Quick start from Docker Hub
 
-Requires Docker with the Compose plugin. All you need is a `.env` file with your
-Tencent Cloud credentials (copy `.env.example` and fill it in).
+**Prerequisites:** Docker + Compose plugin, Tencent Cloud `SecretId/SecretKey` (STS token optional).
+
+**1. Download**
+```bash
+git clone https://github.com/YOUR_ORG/tencent-mcp.git && cd tencent-mcp
+# or without git — just the compose + config:
+# curl -O https://raw.githubusercontent.com/YOUR_ORG/tencent-mcp/main/docker-compose.yml
+# curl -O https://raw.githubusercontent.com/YOUR_ORG/tencent-mcp/main/.env.example
+```
+
+**2. Configure secrets (pick ONE — never commit real values)**
+```bash
+cp .env.example .env
+# edit .env: TENCENTCLOUD_SECRET_ID/SECRET_KEY/TOKEN, TENCENTCLOUD_REGION,
+# TENCENT_MCP_APPROVAL_USER/PASSWORD (for dangerous SQL), GRAFANA_ADMIN_PASSWORD
+# For short-lived STS prefer rotating file (zero restart):
+#   echo '{"secretId":"AKID...","secretKey":"...","token":"..."}' > creds/credentials.json
+# See "Injecting short-lived credentials" and creds/README.md for 3 options.
+```
+
+**3. Configure project context (no secrets)**
+```bash
+# edit config/metadata.md — defaults.region, wedata.project_id/workflow_id, dlc.data_engine_name/database
+cat config/metadata.md
+```
+
+**4. Pull & run (Loki + Grafana prebuilt)**
+```bash
+# If using a different Docker Hub namespace, set in .env: TENCENT_MCP_IMAGE=YOUR_DOCKERHUB_USERNAME/tencent-mcp:0.1.0
+docker compose pull   # pulls tencent-mcp + grafana/loki:3.4.2 + grafana:11.5.2
+docker compose up -d
+docker compose ps     # all 3 healthy
+curl http://127.0.0.1:8000/healthz  # {"ok":true}
+open http://localhost:3000  # Grafana admin / $GRAFANA_ADMIN_PASSWORD
+open http://localhost:8000/mcp # MCP endpoint (for opencode.json / claude.json)
+```
+
+### Publish a release
+
+Replace `YOUR_DOCKERHUB_USERNAME` with the Docker Hub account that owns the
+repository, then publish a versioned tag and `latest`:
 
 ```bash
-cp .env.example .env      # set TENCENTCLOUD_SECRET_ID / TENCENTCLOUD_SECRET_KEY
-docker compose up -d --build
+docker login
+docker build -t YOUR_DOCKERHUB_USERNAME/tencent-mcp:0.1.0 -t YOUR_DOCKERHUB_USERNAME/tencent-mcp:latest .
+docker push YOUR_DOCKERHUB_USERNAME/tencent-mcp:0.1.0
+docker push YOUR_DOCKERHUB_USERNAME/tencent-mcp:latest
+```
+
+Consumers set `TENCENT_MCP_IMAGE=YOUR_DOCKERHUB_USERNAME/tencent-mcp:latest`
+in `.env` before running Compose. Do not publish a customized image containing
+credentials or private metadata.
+
+To run the image without Compose:
+
+```bash
+docker run --rm --name tencent-mcp \
+  -p 127.0.0.1:8000:8000 \
+  --env-file .env \
+  -v "$(pwd)/config:/app/config:ro" \
+  -v "$(pwd)/creds:/app/creds:ro" \
+  -v tencent-mcp-logs:/app/logs \
+  tencent-mcp:latest
 ```
 
 This starts the **lightweight default stack**:
@@ -50,6 +108,28 @@ Logs are persisted to the named docker volume `mcp_audit_logs` (`/app/logs`):
 `audit.ndjson` (every API call) and `app.ndjson` (server/request logs).
 The same records are pushed to Loki, so you can query them in Grafana without
 reading volumes.
+
+The default dashboard is provisioned into the `Tencent MCP` folder. Grafana
+uses the named `grafana_data` volume, so dashboards created or edited in the UI
+survive `docker compose restart` and `docker compose down`/`up`. The provisioned
+default is protected from deletion, while `allowUiUpdates: true` lets operators
+save UI changes. Back up custom dashboards with Grafana's export function
+before deleting the `grafana_data` volume.
+
+### Sharing the package and dashboards
+
+The `tencent-mcp` image contains the MCP server only. Grafana and Loki are
+separate containers. The default dashboard and datasource are distributed with
+the Compose package under `docker/grafana/provisioning`; therefore share the
+repository files or release archive as well as the image. A user who only runs
+the MCP image will not get Grafana automatically.
+
+The default dashboard is reproducible for every user who runs the Compose
+package. Dashboards saved in Grafana's UI are instance-specific and remain in
+that host's `grafana_data` volume; they are not copied into Docker Hub images.
+To move a customized dashboard, use Grafana's **Share -> Export -> Save to file**
+and import the JSON into the other Grafana instance. Keep the stable UID
+`tencent-mcp-audit` when replacing the default dashboard.
 
 ### Connecting an MCP client
 
@@ -81,12 +161,26 @@ Claude Code (`~/.claude.json`):
 The endpoint speaks the Streamable HTTP transport (supports SSE and JSON
 responses). `GET /healthz` returns a simple health check.
 
-### Viewing logs in Grafana
+### Viewing logs in Grafana (prebuilt dashboard)
 
-1. Open `http://localhost:3000` (admin / `change-me`, override with `GRAFANA_ADMIN_PASSWORD`).
-2. The Loki datasource is auto-provisioned.
-3. Explore: label filters like `{job="tencent-mcp-audit"}`, `{job="tencent-mcp"}`
-   with `level="error"`, or search for a specific failed `workflow_execution_id`.
+1. Open `http://localhost:3000` (admin / `change-me`, override via `.env` `GRAFANA_ADMIN_PASSWORD` + `GRAFANA_ADMIN_USER`).
+2. Loki datasource `loki` is auto-provisioned (`http://loki:3100`, `isDefault: true`) — no manual setup.
+3. Go to **Dashboards > Tencent MCP > Tencent MCP - Operations** (`uid: tencent-mcp-audit`, auto-refreshed every 15s). Use template filters **Service** and **Outcome** at top.
+4. Panels:
+   - **API calls / Failed calls / Blocked by policy / WeData failures** — `count_over_time` stat counters for the selected range.
+   - **Traffic over time** — `sum by(outcome) (count_over_time(...[$__interval]))` — spot spikes of `error` vs `blocked`.
+   - **Traffic by service** — `topk(10, sum by(service) ...)` — which Tencent service is hottest.
+   - **Recent audit entries** — `{job="tencent-mcp-audit"} | json` — every `call_tencent_api`/`run_dlc_sql`/`run_wedata_workflow` with redacted params, `decision_reason`, `duration_ms`, `level`.
+   - **WeData failures** — `{job="tencent-mcp-audit", service="wedata", outcome="error"} | json` — RCA `verdict/category` + `log_excerpt` tail.
+   - **Application errors** — `{job="tencent-mcp", level="error"} | json` — server/http errors.
+5. **Explore (LogQL)** — same Loki datasource:
+   ```logql
+   {job="tencent-mcp-audit"} | json | service="dlc" and outcome="error"
+   {job="tencent-mcp-audit"} |= "workflow_execution_id=exec-123"
+   {job="tencent-mcp"} | json | level="error"
+   {job="tencent-mcp-audit", outcome="blocked"} | json | line_format "{{.source.decision_reason}}"
+   ```
+   All audit records are also on volume `mcp_audit_logs` (`/app/logs/audit.ndjson` + `app.ndjson`) as Loki source-of-truth fallback: `docker volume inspect mcp_audit_logs` or `docker compose exec tencent-mcp cat /app/logs/audit.ndjson`.
 
 ### ELK alternative
 
@@ -97,6 +191,44 @@ docker compose -f docker-compose.elk.yml up -d --build
 # Kibana: http://localhost:5601
 # indexes: tencent-mcp-audit (audit), mcp-logs-* (app logs via Logstash)
 ```
+
+The ELK file also uses `TENCENT_MCP_IMAGE`; remove `--build` when using a
+published image.
+
+## Project metadata
+
+`config/metadata.md` is a human-editable JSON document in Markdown. Put stable,
+non-secret context there so an MCP client can call tools without repeatedly
+asking for the WeData project, workflow, region, or DLC engine:
+
+```json
+{
+  "defaults": { "region": "ap-singapore" },
+  "wedata": {
+    "project_id": "p-xxxx",
+    "workflow_id": "wf-xxxx"
+  },
+  "dlc": {
+    "data_engine_name": "my-engine",
+    "database": "analytics"
+  }
+}
+```
+
+Tool arguments override metadata. The file is cached by modification time and
+reloaded automatically, so updating project context does not require a restart.
+Use `get_metadata_context` to verify what the server loaded. Never put Tencent
+credentials or tokens in this file; use environment variables or `creds/credentials.json`.
+
+### Configuration volumes
+
+The `./config:/app/config:ro` bind mount is the user-editable configuration
+surface. Edit `config/metadata.md` without rebuilding the image. The same
+volume can hold additional non-secret config files used by future releases.
+Environment settings remain in `.env`; credentials belong in `.env` or the
+separate read-only `./creds` mount. Grafana provisioning files are also mounted
+from `./docker/grafana/provisioning`, so dashboard changes do not require an MCP
+image rebuild.
 
 ## Injecting short-lived credentials
 
@@ -260,31 +392,58 @@ The SQL is inspected before execution:
 
 - **Safe / read-only** (auto-allowed): `SELECT`, `SHOW`, `DESCRIBE`/`DESC`,
   `EXPLAIN`, `USE`, `LIST`, `WITH` (unless it embeds a DML).
-- **Dangerous / mutating** (require `confirm: true`): `INSERT`, `UPDATE`,
+- **Dangerous / mutating** (require authenticated human approval): `INSERT`, `UPDATE`,
   `DELETE`, `TRUNCATE`, `DROP`, `ALTER`, `CREATE`, `REPLACE`, `MERGE`, `GRANT`,
   `REVOKE`, `VACUUM`, `OPTIMIZE`, `MSCK`, `REPAIR`, `LOAD`, `EXPORT`, `IMPORT`,
   `CALL`, and any unknown statement type.
 
-If a mutating statement is submitted without confirmation, the tool returns a
-`confirmation_required` response. Re-invoke it with `confirm: true` to proceed
-explicitly. Confirmed mutations and their SQL are audited.
+If a mutating statement is submitted, the tool returns a
+`human_approval_required` response and does not execute it. A human must use
+the approval endpoint described below. Confirmed mutations and their SQL are audited.
 
 ```json
 {
   "tool": "run_dlc_sql",
   "sql": "DROP TABLE IF EXISTS staging_tmp",
   "data_engine_name": "makro-bic-standard-dlc-01",
-  "confirm": true
+  "approval": "performed out-of-band by an authenticated human"
 }
 ```
 
 The same guard applies when submitting SQL through `call_tencent_api` using the
 allowlisted `dlc:CreateTask` / `dlc:CreateTasks` / `dlc:CreateSparkSessionBatchSQL`
-actions: dangerous SQL is rejected unless a `confirm` flag is passed.
+actions: dangerous SQL is rejected and placed into the human approval queue.
 
 Note: DLC validates the task type against the engine -
 `SparkSQLTask` for Spark engines, `SQLTask` for Presto engines. The tool resolves
 the engine automatically and chooses the correct type.
+
+### Human approval for dangerous SQL
+
+Dangerous SQL is never executed from an MCP tool call. Configure approval
+credentials in `.env`:
+
+```env
+TENCENT_MCP_APPROVAL_USER=operator
+TENCENT_MCP_APPROVAL_PASSWORD=use-a-long-random-password
+```
+
+When the model submits dangerous SQL, the tool returns an `approval_id` and
+`sql_sha256`. A human reviews the exact SQL first:
+
+```bash
+curl -u "$TENCENT_MCP_APPROVAL_USER:$TENCENT_MCP_APPROVAL_PASSWORD" \
+  http://localhost:8000/approvals/APPROVAL_ID
+
+curl -u "$TENCENT_MCP_APPROVAL_USER:$TENCENT_MCP_APPROVAL_PASSWORD" \
+  -H 'content-type: application/json' \
+  -d '{"approve":true}' \
+  http://localhost:8000/approvals/APPROVAL_ID
+```
+
+Approval requests expire after five minutes and can be used only once. Without
+approval credentials, dangerous SQL remains disabled. Keep the approval
+endpoint on a private network or behind a TLS reverse proxy.
 
 ## Audit and log shipping
 
