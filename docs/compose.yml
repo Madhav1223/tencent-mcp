@@ -31,7 +31,6 @@ services:
       TENCENT_MCP_READONLY_PREFIXES: "${TENCENT_MCP_READONLY_PREFIXES:-}"
       TENCENT_MCP_DENY_PREFIXES: "${TENCENT_MCP_DENY_PREFIXES:-}"
     volumes:
-      - mcp_audit_logs:/app/logs
       - ./creds:/app/creds:ro
       - ./config:/app/config:ro
       # - ${HOME}/.tccli:/home/tencentmcp/.tccli  # uncomment for tccli OAuth
@@ -99,4 +98,3 @@ networks:
 volumes:
   loki_data:
   grafana_data:
-  mcp_audit_logs:

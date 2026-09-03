@@ -32,7 +32,7 @@ Without compose:
 ```bash
 docker run --rm -p 127.0.0.1:8000:8000 --env-file .env \
   -v "$(pwd)/config:/app/config:ro" -v "$(pwd)/creds:/app/creds:ro" \
-  -v tencent-mcp-logs:/app/logs mppnp/tencent-mcp:latest  # or :0.1.0 to pin
+  --tmpfs /tmp:mode=1777,size=256m mppnp/tencent-mcp:latest  # or :0.1.0 to pin
 ```
 
 ---
@@ -84,7 +84,7 @@ curl -u $USER:$PASS -d '{"approve":true}' http://localhost:8000/approvals/$ID
 
 ## Observability — Prebuilt Grafana Dashboard
 
-Every call audited as JSONL to volume `mcp_audit_logs` (`/app/logs/audit.ndjson` + `app.ndjson`, secrets redacted) and pushed to Loki.
+Every call audited (secrets redacted) and pushed to Loki + stdout — no host log folder, temp in `/tmp` tmpfs auto-cleaned.
 
 Dashboard **`Tencent MCP - Operations`** (`uid:tencent-mcp-audit`, 15s refresh) auto-provisioned at `http://localhost:3000` (Tencent MCP folder):
 
@@ -137,7 +137,6 @@ services:
       TENCENT_MCP_READONLY_PREFIXES: "${TENCENT_MCP_READONLY_PREFIXES:-}"
       TENCENT_MCP_DENY_PREFIXES: "${TENCENT_MCP_DENY_PREFIXES:-}"
     volumes:
-      - mcp_audit_logs:/app/logs
       - ./creds:/app/creds:ro
       - ./config:/app/config:ro
     tmpfs: ["/tmp:mode=1777,size=256m"]
@@ -178,7 +177,7 @@ services:
       loki: { condition: service_healthy }
     networks: [mcp-net]
 networks: { mcp-net: { driver: bridge } }
-volumes: { loki_data: {}, grafana_data: {}, mcp_audit_logs: {} }
+volumes: { loki_data: {}, grafana_data: {} }
 ```
 
 Also available as `docs/compose.yml` in the repo.

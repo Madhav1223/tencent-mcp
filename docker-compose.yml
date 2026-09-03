@@ -5,7 +5,7 @@ name: tencent-mcp-stack
 #   - one unified MCP layer on localhost:8000/mcp (any MCP client can connect)
 #   - Grafana Loki for log storage (tiny/single-binary, gzip, no indexing)
 #   - Grafana for dashboards/querying
-#   - raw JSONL logs also persisted to a named docker volume (mcp_audit_logs)
+#   - logs streamed to Loki + stdout (no host folder, /tmp tmpfs auto-cleaned)
 #
 # MCP clients connect to:  http://localhost:8000/mcp
 # Grafana (logs/audit):    http://localhost:3000   (admin / change-me)
@@ -24,10 +24,8 @@ services:
       TENCENT_MCP_HTTP_HOST: "0.0.0.0"
       TENCENT_MCP_HTTP_PATH: "/mcp"
       TENCENT_MCP_SESSION_IDLE_TIMEOUT_MS: "1800000"
-      # observability: app logs + audit records -> Loki (volume files remain the source of truth)
+      # observability: app logs + audit records -> Loki + stdout (no host log folder)
       TENCENT_MCP_LOKI_ENDPOINT: "http://loki:3100"
-      TENCENT_MCP_AUDIT_FILE: "/app/logs/audit.ndjson"
-      TENCENT_MCP_LOG_FILE: "/app/logs/app.ndjson"
       # short-lived credentials: rotating JSON file (see creds/README.md).
       # Re-read on every call by file mtime - no restart needed on rotation.
       TENCENT_MCP_CRED_FILE: "/app/creds/credentials.json"
@@ -44,7 +42,6 @@ services:
       TENCENT_MCP_READONLY_PREFIXES: "${TENCENT_MCP_READONLY_PREFIXES:-}"
       TENCENT_MCP_DENY_PREFIXES: "${TENCENT_MCP_DENY_PREFIXES:-}"
     volumes:
-      - mcp_audit_logs:/app/logs      # JSONL logs stored on a docker volume
       - ./creds:/app/creds:ro         # rotating credential file (short-lived STS creds)
       - ./config:/app/config:ro         # user-editable metadata and MCP config
       # Optional tccli OAuth login (server auto-refreshes the session token):
@@ -113,4 +110,3 @@ networks:
 volumes:
   loki_data:
   grafana_data:
-  mcp_audit_logs:                     # docker volume holding the JSONL logs
