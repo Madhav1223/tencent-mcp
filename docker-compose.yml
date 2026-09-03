@@ -24,8 +24,10 @@ services:
       TENCENT_MCP_HTTP_HOST: "0.0.0.0"
       TENCENT_MCP_HTTP_PATH: "/mcp"
       TENCENT_MCP_SESSION_IDLE_TIMEOUT_MS: "1800000"
-      # observability: app logs + audit records -> Loki + stdout (no host log folder)
+      # observability: app logs + audit records -> Loki + stdout (no host log folder, no container file)
       TENCENT_MCP_LOKI_ENDPOINT: "http://loki:3100"
+      TENCENT_MCP_AUDIT_FILE: ""
+      TENCENT_MCP_LOG_FILE: ""
       # short-lived credentials: rotating JSON file (see creds/README.md).
       # Re-read on every call by file mtime - no restart needed on rotation.
       TENCENT_MCP_CRED_FILE: "/app/creds/credentials.json"
