@@ -35,6 +35,8 @@ services:
       - ./creds:/app/creds:ro
       - ./config:/app/config:ro
       # - ${HOME}/.tccli:/home/tencentmcp/.tccli  # uncomment for tccli OAuth
+    tmpfs:
+      - /tmp:mode=1777,size=256m
     depends_on:
       - loki
     networks:

@@ -40,7 +40,7 @@ services:
       TENCENTCLOUD_TOKEN: "${TENCENTCLOUD_TOKEN:-}"
       TENCENTCLOUD_REGION: "${TENCENTCLOUD_REGION:-ap-singapore}"
       # Optional safety-policy overrides (comma separated)
-      TENCENT_MCP_ALLOW_MUTATIONS: "${TENCENT_MCP_ALLOW_MUTATIONS:-}"
+      TENCENT_MCP_ALLOW_MUTATIONS: "wedata:CreateWorkflow,wedata:CreateWorkflowFolder,wedata:CreateTask,wedata:CreateTriggerTask,wedata:UpdateTriggerTask,wedata:CreateTriggerWorkflow,wedata:CreateCodeFile,wedata:CreateCodeFolder,wedata:CreateTaskFolder,dlc:CreateTask,wedata:CreateTriggerWorkflowRun"
       TENCENT_MCP_READONLY_PREFIXES: "${TENCENT_MCP_READONLY_PREFIXES:-}"
       TENCENT_MCP_DENY_PREFIXES: "${TENCENT_MCP_DENY_PREFIXES:-}"
     volumes:
@@ -49,6 +49,8 @@ services:
       - ./config:/app/config:ro         # user-editable metadata and MCP config
       # Optional tccli OAuth login (server auto-refreshes the session token):
       #   - ${HOME}/.tccli:/home/tencentmcp/.tccli
+    tmpfs:
+      - /tmp:mode=1777,size=256m      # ephemeral temp scripts — never touches host, auto-cleaned
     depends_on:
       - loki
     networks:

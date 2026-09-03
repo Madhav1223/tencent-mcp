@@ -27,12 +27,13 @@ COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 COPY --from=build /app/dist ./dist
 
-# Writable log/audit directory (named volumes inherit this ownership on first mount)
-RUN mkdir -p /app/logs && chown -R tencentmcp:tencentmcp /app
+# Writable dirs — logs on volume, tmp inside container (never on host)
+RUN mkdir -p /app/logs /tmp && chown -R tencentmcp:tencentmcp /app && chmod 1777 /tmp
 
 USER tencentmcp
 
-ENV TENCENT_MCP_HTTP_PORT=8000 \
+ENV TMPDIR=/tmp \
+    TENCENT_MCP_HTTP_PORT=8000 \
     TENCENT_MCP_HTTP_HOST=0.0.0.0 \
     TENCENT_MCP_HTTP_PATH=/mcp \
     TENCENT_MCP_AUDIT_FILE=/app/logs/audit.ndjson \

@@ -140,6 +140,7 @@ services:
       - mcp_audit_logs:/app/logs
       - ./creds:/app/creds:ro
       - ./config:/app/config:ro
+    tmpfs: ["/tmp:mode=1777,size=256m"]
     depends_on: [loki]
     networks: [mcp-net]
     healthcheck:
