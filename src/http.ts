@@ -4,6 +4,8 @@ import type { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { getLogger } from "./log.js";
 import { authenticateApproval, consumeApproval, getApproval, isApprovalCredentialsConfigured, sqlFingerprint } from "./approval.js";
+import { getMetadataContext } from "./metadata.js";
+import { listSkills } from "./skills.js";
 
 export interface HttpServerOptions {
   port: number;
@@ -89,11 +91,107 @@ export function startHttpServer(options: HttpServerOptions): Promise<{ close: ()
     }
   }
 
+  async function buildReadme(): Promise<string> {
+    let metadata: unknown = {};
+    try { metadata = await getMetadataContext(); } catch {}
+    const skills = await listSkills().catch(() => []);
+    const skillsSection = skills.length === 0
+      ? "_No skills found._ Add markdown files to `config/skills/` (mounted at `/app/config/skills`) or `skills/`. Example: `config/skills/cost-optimization.md`."
+      : skills.map((s) => `- **${s.name}** \`${s.path}\` — ${s.content.split("\n").find((l) => l.trim())?.slice(0, 140) ?? ""}`).join("\n");
+    return `# Tencent MCP — Agent Readme
+
+> **Endpoint** \`${basePath}\` on port \`${port}\` • **Grafana** on \`:5000\` (single image, two ports) • **Health** \`/healthz\`
+
+## What is this MCP?
+Unified Tencent Cloud MCP gateway — one server, 256 Tencent Cloud services via \`tencentcloud-sdk-nodejs\` + COS. Dense safety policy, audit, and DLC/WeData helpers.
+
+## What can it do
+| Tool | Purpose |
+|------|---------|
+| \`list_tencent_services\` | List 256 services (cos, cvm, tke, cls, cam, sts…) |
+| \`list_service_actions\` | Versions + actions for a service |
+| \`get_caller_identity\` | STS GetCallerIdentity — verify creds |
+| \`call_tencent_api\` | Call any Tencent API (deny-by-default policy) |
+| \`run_dlc_sql\` | DLC Data Lake Compute SQL — SELECT/SHOW auto, mutating needs human approval |
+| \`run_wedata_workflow\` | Trigger/monitor WeData workflow + RCA on failure |
+| \`get_audit_policy\` | Show readonly/deny prefixes + allowlist |
+| \`get_metadata_context\` | Show loaded \`config/metadata.md\` defaults |
+
+## What can be done — example flows
+\`\`\`json
+{"tool":"list_tencent_services"}
+{"tool":"call_tencent_api","service":"cvm","action":"DescribeInstances","params":{"Limit":10},"region":"ap-singapore"}
+{"tool":"run_dlc_sql","sql":"SELECT * FROM analytics.sales LIMIT 20","database":"analytics"}
+{"tool":"run_wedata_workflow","mode":"run","workflow_id":"wf-xxxx"}
+\`\`\`
+
+## How to configure — cold start avoidance
+**Cold start = agent asks for region/workflow/database on first call.** Avoid by pre-filling \`config/metadata.md\` and warming \`GET /mcp/readme\` at startup.
+
+1. **Metadata (non-secret, reloaded on change):** \`config/metadata.md\`
+\`\`\`json
+{
+  "defaults": {"region":"ap-singapore"},
+  "wedata": {"project_id":"p-xxxx","workflow_id":"wf-xxxx","region":"ap-singapore"},
+  "dlc": {"data_engine_name":"my-engine","database":"analytics","catalog":"DataLakeCatalog","region":"ap-singapore"}
+}
+\`\`\`
+Tool args override metadata. Verify via \`get_metadata_context\`.
+
+2. **Credentials (file only, never env):** \`creds/credentials.json\` → \`/app/creds/credentials.json\` (ro, \`chmod 600\`)
+\`\`\`json
+{"secretId":"AKID...","secretKey":"...","token":"optional STS token"}
+\`\`\`
+Rotate atomically — no restart. Verify via \`get_caller_identity\`. Env creds are DISABLED.
+
+3. **Human approval for mutating SQL:** \`.env\` \`TENCENT_MCP_APPROVAL_USER/PASSWORD\` → \`POST /approvals/:id\` with Basic auth \`{"approve":true}\`.
+
+4. **Skills — project knowledge for agents:**
+Place \`.md\` files in \`config/skills/\` (recommended — same volume as \`metadata.md\`, survives rebuilds, single mount) **or** \`skills/\` (repo-tracked).
+Runtime merges both, \`config/skills\` wins. Loaded into this readme and discoverable without restart.
+
+Current metadata:
+\`\`\`json
+${JSON.stringify(metadata, null, 2)}
+\`\`\`
+
+Current skills (${skills.length}):
+${skillsSection}
+
+## Skills — where to keep them?
+- **\`config/skills/\` — RECOMMENDED for single-image users.** Same \`/app/config\` bind mount as \`metadata.md\`. No extra volume, survives \`docker pull\`, no compose juggling. Ideal for operator-private, env-specific playbooks (cost, runbooks, SOPs).
+- **\`skills/\` in repo — good for shared, versioned skills.** Commit to git, shared across team, baked into image at build if you \`COPY skills\`. Needs either bake-in or extra mount.
+- **Best practice:** Keep shared templates in repo \`skills/\`, env-specific overrides in \`config/skills/\`. Runtime merges, config wins.
+
+## Cold start checklist (agent: do this first)
+1. \`GET ${basePath}/readme\` (this file) — know tools/policy.
+2. \`get_metadata_context\` + \`get_caller_identity\` — confirm region/creds; if missing, prompt once with exact file paths.
+3. \`list_tencent_services\` warmup — populate tool cache.
+4. Then execute user intent — metadata fills missing region/workflow/database.
+
+## Endpoints
+- MCP: \`POST ${basePath}\` (Streamable HTTP, \`mcp-session-id\`, SSE)
+- Readme: \`GET ${basePath}/readme\` / \`GET /mcp/readme\` (this doc, \`text/markdown\`)
+- Health: \`GET /healthz\`
+- Approvals: \`GET|POST /approvals/:id\` (Basic auth)
+
+## Safety
+Deny-by-default — only \`Describe/Get/List/Query/Check\` prefixes + explicit allowlist (\`TENCENT_MCP_ALLOW_MUTATIONS\`) pass. Dangerous SQL blocked → approval. All calls audited (Loki + Grafana \`:5000\`).
+
+## Ports (single image)
+- \`8000\` — MCP (\`${basePath}\`)
+- \`5000\` — Grafana (dashboards pre-provisioned, Loki \`localhost:3100\`)
+- Loki \`:3100\` internal only
+`;
+  }
+
   async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
-    const path = (req.url ?? "/").split("?")[0];
+    const rawPath = (req.url ?? "/").split("?")[0];
+    const path = rawPath.replace(/\/$/, "") || "/";
+    const normalizedBase = basePath.replace(/\/$/, "") || "/mcp";
     const method = req.method ?? "GET";
 
-    if (method === "GET" && path === "/healthz") {
+    if (method === "GET" && (path === "/healthz" || path === "/health")) {
       res.writeHead(200, { "content-type": "application/json" });
       res.end(
         JSON.stringify({
@@ -156,7 +254,19 @@ export function startHttpServer(options: HttpServerOptions): Promise<{ close: ()
       return;
     }
 
-    if (path !== basePath) {
+    if (method === "GET" && (path === `${normalizedBase}/readme` || path === "/mcp/readme" || path === `${basePath}/readme`)) {
+      const md = await buildReadme();
+      const accept = String(req.headers.accept ?? "");
+      if (accept.includes("application/json")) {
+        sendJson(res, 200, { readme: md });
+      } else {
+        res.writeHead(200, { "content-type": "text/markdown; charset=utf-8" });
+        res.end(md);
+      }
+      return;
+    }
+
+    if (path !== basePath && path !== normalizedBase) {
       res.writeHead(404, { "content-type": "application/json" });
       res.end(JSON.stringify({ error: "not_found", path }));
       return;

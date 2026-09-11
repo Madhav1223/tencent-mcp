@@ -26,8 +26,13 @@ gateway, but for Tencent Cloud: one server, every service.
 - **Safety policy (deny-by-default)** - blocks destructive operations; only
   readonly actions and explicit allowlisted mutations can run.
 - **Observability** - every call and every app log is written as a JSON line to
-  a docker volume **and** pushed to a lightweight **Loki + Grafana** stack
-  (ELK available as an opt-in alternative).
+  a docker volume **and** pushed to embedded **Loki + Grafana** (single image, `5000`).
+  No separate containers to juggle.
+- **`GET /mcp/readme`** - agent cold-start briefing (what it is, tools, config, skills,
+  example flows) — cures the "ask for region again" problem. Returns `text/markdown`
+  (or `application/json` if `Accept: application/json`).
+- **Skills** - drop `.md` files in `config/skills/` (single mount, recommended) or
+  `skills/` (repo-tracked). Merged at runtime and injected into `/mcp/readme`.
 
 ## Quick start from Docker Hub
 
@@ -56,14 +61,15 @@ cp .env.example .env
 cat config/metadata.md
 ```
 
-**4. Pull & run (Loki + Grafana prebuilt)**
+**4. Pull & run (single image, two ports)**
 ```bash
 # If using a different Docker Hub namespace, set in .env: TENCENT_MCP_IMAGE=YOUR_DOCKERHUB_USERNAME/tencent-mcp:0.1.0
-docker compose pull   # pulls tencent-mcp + grafana/loki:3.4.2 + grafana:11.5.2
+docker compose pull   # single image: tencent-mcp (MCP 8000 + Grafana 5000 + Loki internal)
 docker compose up -d
-docker compose ps     # all 3 healthy
-curl http://127.0.0.1:8000/healthz  # {"ok":true}
-open http://localhost:3000  # Grafana admin / $GRAFANA_ADMIN_PASSWORD
+docker compose ps     # healthy (MCP + Grafana)
+curl http://127.0.0.1:8000/healthz      # {"ok":true}
+curl http://127.0.0.1:8000/mcp/readme   # agent briefing (cold-start cure)
+open http://localhost:5000  # Grafana admin / $GRAFANA_ADMIN_PASSWORD (dashboards pre-baked)
 open http://localhost:8000/mcp # MCP endpoint (for opencode.json / claude.json)
 ```
 
@@ -83,52 +89,47 @@ Consumers set `TENCENT_MCP_IMAGE=YOUR_DOCKERHUB_USERNAME/tencent-mcp:latest`
 in `.env` before running Compose. Do not publish a customized image containing
 credentials or private metadata.
 
-To run the image without Compose:
+To run the image without Compose (single image, no external Loki/Grafana):
 
 ```bash
 docker run --rm --name tencent-mcp \
-  -p 127.0.0.1:8000:8000 \
+  -p 127.0.0.1:8000:8000 -p 127.0.0.1:5000:5000 \
   --env-file .env \
   -v "$(pwd)/config:/app/config:ro" \
   -v "$(pwd)/creds:/app/creds:ro" \
   -v tencent-mcp-logs:/app/logs \
   tencent-mcp:latest
+# MCP:     http://localhost:8000/mcp + /mcp/readme + /healthz
+# Grafana: http://localhost:5000 (dashboards pre-baked, Loki at localhost:3100 internal)
 ```
 
-This starts the **lightweight default stack**:
+This is a **single-image stack** (multi-stage build: `node:build` → `grafana` + `loki` binaries → `node:runtime`):
 
-| Service      | Endpoint                          | Purpose                                   |
-|--------------|-----------------------------------|-------------------------------------------|
-| `tencent-mcp`| `http://localhost:8000/mcp`       | **the single unified MCP layer**          |
-| `loki`       | `http://localhost:3100`           | log storage (tiny single-binary, gzip)    |
-| `grafana`    | `http://localhost:3000`           | dashboards / log + audit queries          |
+| Port | Endpoint                          | Purpose                                   |
+|------|-----------------------------------|-------------------------------------------|
+| `8000` | `http://localhost:8000/mcp` + `/mcp/readme` | **MCP + agent briefing**        |
+| `5000` | `http://localhost:5000`           | Grafana (dashboards baked in)             |
+| *(internal 3100)* | `http://localhost:3100`  | Loki (inside same container, not exposed) |
 
 Logs are persisted to the named docker volume `mcp_audit_logs` (`/app/logs`):
 `audit.ndjson` (every API call) and `app.ndjson` (server/request logs).
 The same records are pushed to Loki, so you can query them in Grafana without
 reading volumes.
 
-The default dashboard is provisioned into the `Tencent MCP` folder. Grafana
-uses the named `grafana_data` volume, so dashboards created or edited in the UI
-survive `docker compose restart` and `docker compose down`/`up`. The provisioned
-default is protected from deletion, while `allowUiUpdates: true` lets operators
-save UI changes. Back up custom dashboards with Grafana's export function
-before deleting the `grafana_data` volume.
+Dashboards are **baked into the image** (`/etc/grafana/provisioning` via multi-stage `COPY --from=grafana`).
+PowerBI-style **Next/Previous** navigation links are in the header (`links`) plus a markdown
+navigation bar on each dashboard (`Operations ↔ Report`). **Traffic over time** panels were
+removed per user feedback. Loki datasource is pre-provisioned at `http://loki:3100` (also
+`127.0.0.1` via `/etc/hosts` so single-image and legacy compose both work).
+
+Grafana uses the named `tencent_mcp_data` volume, so UI edits survive restarts.
+Provisioned defaults have `disableDeletion: true` + `allowUiUpdates: true`.
 
 ### Sharing the package and dashboards
 
-The `tencent-mcp` image contains the MCP server only. Grafana and Loki are
-separate containers. The default dashboard and datasource are distributed with
-the Compose package under `docker/grafana/provisioning`; therefore share the
-repository files or release archive as well as the image. A user who only runs
-the MCP image will not get Grafana automatically.
-
-The default dashboard is reproducible for every user who runs the Compose
-package. Dashboards saved in Grafana's UI are instance-specific and remain in
-that host's `grafana_data` volume; they are not copied into Docker Hub images.
-To move a customized dashboard, use Grafana's **Share -> Export -> Save to file**
-and import the JSON into the other Grafana instance. Keep the stable UID
-`tencent-mcp-audit` when replacing the default dashboard.
+The `tencent-mcp` image is **self-contained**: MCP + Grafana + Loki + dashboards in one
+image (no extra `grafana/loki` pulls). Share the image alone and users get observability.
+Legacy `docker-compose.multi.yml` (3 containers) is kept for reference.
 
 ### Connecting an MCP client
 
@@ -158,20 +159,21 @@ Claude Code (`~/.claude.json`):
 ```
 
 The endpoint speaks the Streamable HTTP transport (supports SSE and JSON
-responses). `GET /healthz` returns a simple health check.
+responses). `GET /healthz` returns a simple health check. **NEW:** `GET /mcp/readme`
+returns the agent briefing (see "Agent Readme & Cold Start" below).
 
-### Viewing logs in Grafana (prebuilt dashboard)
+### Viewing logs in Grafana (dashboards baked in)
 
-1. Open `http://localhost:3000` (admin / `change-me`, override via `.env` `GRAFANA_ADMIN_PASSWORD` + `GRAFANA_ADMIN_USER`).
-2. Loki datasource `loki` is auto-provisioned (`http://loki:3100`, `isDefault: true`) — no manual setup.
-3. Go to **Dashboards > Tencent MCP > Tencent MCP - Operations** (`uid: tencent-mcp-audit`, auto-refreshed every 15s). Use template filters **Service** and **Outcome** at top.
-4. Panels:
-   - **API calls / Failed calls / Blocked by policy / WeData failures** — `count_over_time` stat counters for the selected range.
-   - **Traffic over time** — `sum by(outcome) (count_over_time(...[$__interval]))` — spot spikes of `error` vs `blocked`.
-   - **Traffic by service** — `topk(10, sum by(service) ...)` — which Tencent service is hottest.
-   - **Recent audit entries** — `{job="tencent-mcp-audit"} | json` — every `call_tencent_api`/`run_dlc_sql`/`run_wedata_workflow` with redacted params, `decision_reason`, `duration_ms`, `level`.
-   - **WeData failures** — `{job="tencent-mcp-audit", service="wedata", outcome="error"} | json` — RCA `verdict/category` + `log_excerpt` tail.
-   - **Application errors** — `{job="tencent-mcp", level="error"} | json` — server/http errors.
+1. Open `http://localhost:5000` (admin / `change-me`, override via `.env` `GRAFANA_ADMIN_PASSWORD` + `GRAFANA_ADMIN_USER`).
+2. Loki datasource `loki` is auto-provisioned (`http://loki:3100`, `isDefault: true`) — no manual setup. Works inside single image via `/etc/hosts`.
+3. Go to **Dashboards > Tencent MCP > Tencent MCP - Operations** (`uid: tencent-mcp-audit`, 15s refresh) or **Report** (`uid: tencent-mcp-report`, 30s). Use **Next → Report / ← Previous** in the top bar (also bottom markdown bar) to flip like PowerBI.
+4. Panels (traffic-over-time removed):
+   - **API calls / Success / Errors / Failed / Blocked / WeData failures** — `count_over_time` stats.
+   - **Traffic by service** (donut), **Top errored service**, **Top blocked reasons**.
+   - **Recent audit entries** — `{job="tencent-mcp-audit"} | json` — every call with redacted params.
+   - **Success / Blocked / Error / Failed** — filtered logs per outcome.
+   - **WeData failures** — RCA `verdict/category` + `log_excerpt` tail.
+   - **Application errors** — `{job="tencent-mcp", level="error"} | json`.
 5. **Explore (LogQL)** — same Loki datasource:
    ```logql
    {job="tencent-mcp-audit"} | json | service="dlc" and outcome="error"
@@ -219,15 +221,45 @@ reloaded automatically, so updating project context does not require a restart.
 Use `get_metadata_context` to verify what the server loaded. Never put Tencent
 credentials or tokens in this file; use `creds/credentials.json` only.
 
+### Agent Readme & Cold Start (`GET /mcp/readme`)
+
+Agents should `GET http://localhost:8000/mcp/readme` on startup **before** the first tool call.
+It returns `text/markdown` (or JSON if `Accept: application/json`) with:
+
+- What the MCP is, all 8 tools with purpose
+- What can be done (example flows for `call_tencent_api` / `run_dlc_sql` / `run_wedata_workflow`)
+- How to configure (`config/metadata.md`, `creds/credentials.json`, approval, skills)
+- Current `metadata.md` snapshot + discovered skills (so the agent sees live context)
+- Cold-start checklist (`/mcp/readme` → `get_metadata_context` → `get_caller_identity` → warmup)
+
+This cures the "cold start" where the LLM asks for region/workflow/database again.
+Pre-fill `config/metadata.md` defaults and the agent uses them silently.
+
+```bash
+curl http://localhost:8000/mcp/readme | head -n 40
+curl -H "Accept: application/json" http://localhost:8000/mcp/readme | jq .readme
+```
+
+### Skills — `config/skills/` vs `skills/`
+
+**Q: keep skills in same `config/` folder or in project `skills/`?**
+
+- **`config/skills/` — RECOMMENDED for single-image users.** Same `./config:/app/config:ro`
+  mount as `metadata.md`. No extra volume, survives `docker pull`, env-specific, private.
+  Drop any `.md` there and it appears in `/mcp/readme` on next request (no restart).
+- **`skills/` in repo — good for shared, versioned skills.** Committed, baked into image
+  via `COPY skills ./skills` at build. Team templates, CI-visible.
+
+Runtime merges both; `config/skills/` wins on name collision. See `config/skills/README.md`.
+
 ### Configuration volumes
 
 The `./config:/app/config:ro` bind mount is the user-editable configuration
-surface. Edit `config/metadata.md` without rebuilding the image. The same
-volume can hold additional non-secret config files used by future releases.
+surface. Edit `config/metadata.md` **and** `config/skills/*.md` without rebuilding.
 Environment settings remain in `.env`; credentials belong **only** in the
-separate read-only `./creds` mount (see `creds/README.md`). Grafana provisioning files are also mounted
-from `./docker/grafana/provisioning`, so dashboard changes do not require an MCP
-image rebuild.
+separate read-only `./creds` mount (see `creds/README.md`). Dashboards are **baked
+into the image** via multi-stage (`COPY --from=grafana` + provisioning), so no
+bind-mount needed for Grafana.
 
 ## Credentials — file only (`creds/credentials.json`)
 
@@ -398,10 +430,10 @@ Local file (JSONL):
 export TENCENT_MCP_AUDIT_FILE="/var/log/tencent-mcp/audit.ndjson"
 ```
 
-Loki (lightweight, used by `docker-compose.yml`):
-
+Loki (embedded in single image, also used by `docker-compose.yml`):
 ```bash
-export TENCENT_MCP_LOKI_ENDPOINT="http://loki:3100"
+export TENCENT_MCP_LOKI_ENDPOINT="http://localhost:3100"  # single image internal
+# legacy multi: export TENCENT_MCP_LOKI_ENDPOINT="http://loki:3100"
 export TENCENT_MCP_LOKI_TENANT=""          # optional tenant id
 ```
 
@@ -435,7 +467,9 @@ export TENCENT_MCP_LOGSTASH_PORT="5000"
 | `TENCENT_MCP_SESSION_IDLE_TIMEOUT_MS`   | `1800000`          | Idle session cleanup                     |
 | `TENCENT_MCP_AUDIT_FILE`                | -                  | JSONL audit file                         |
 | `TENCENT_MCP_LOG_FILE`                  | -                  | JSONL app log file                       |
-| `TENCENT_MCP_LOKI_ENDPOINT` / `_TENANT` | -                  | Loki push endpoint                       |
+| `TENCENT_MCP_SKILLS_DIR`                | `/app/config/skills` | Skills folder (merged with `skills/`)  |
+| `TENCENT_MCP_LOKI_ENDPOINT` / `_TENANT` | -                  | Loki push endpoint (`http://localhost:3100` internal) |
+| `GF_SERVER_HTTP_PORT`                   | `5000`             | Grafana port (single image)              |
 | `TENCENT_MCP_ES_ENDPOINT` / `_INDEX` / `_API_KEY` / `_USER` / `_PASSWORD` | - | Elasticsearch sink        |
 | `TENCENT_MCP_LOGSTASH_HOST` / `_PORT`   | -                  | Logstash TCP sink                        |
 | `TENCENT_MCP_READONLY_PREFIXES` / `_DENY_PREFIXES` / `_ALLOW_MUTATIONS` | defaults | Safety policy overrides (see `docs/POLICY_AND_PERMISSIONS.md`) |

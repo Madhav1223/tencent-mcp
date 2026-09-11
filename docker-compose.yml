@@ -1,105 +1,66 @@
-name: tencent-mcp-stack
+name: tencent-mcp-single
 
-# Lightweight default observability stack:
+# Single-image stack — one container, two ports:
+#   8000 → MCP (Streamable HTTP /mcp + /mcp/readme + /healthz + /approvals/*)
+#   5000 → Grafana (dashboards pre-provisioned, Loki at localhost:3100 internal)
 #
-#   - one unified MCP layer on localhost:8000/mcp (any MCP client can connect)
-#   - Grafana Loki for log storage (tiny/single-binary, gzip, no indexing)
-#   - Grafana for dashboards/querying
-#   - logs streamed to Loki + stdout (no host folder, /tmp tmpfs auto-cleaned)
+# No separate loki/grafana services, no multi-image juggling.
+# All dashboards already baked into the image (/etc/grafana/provisioning).
+# PowerBI-style Next/Previous links are in dashboard JSON.
 #
-# MCP clients connect to:  http://localhost:8000/mcp
-# Grafana (logs/audit):    http://localhost:3000   (admin / change-me)
+# MCP clients:  http://localhost:8000/mcp
+# Readme (cold-start): http://localhost:8000/mcp/readme
+# Grafana:      http://localhost:5000   (admin / change-me)
+# Health:       http://localhost:8000/healthz
+
 services:
   tencent-mcp:
     image: "${TENCENT_MCP_IMAGE:-tencent-mcp:latest}"
-    pull_policy: missing
+    build:
+      context: .
+      dockerfile: Dockerfile
     container_name: tencent-mcp
     restart: unless-stopped
     ports:
-      - "127.0.0.1:8000:8000"          # the single unified MCP layer
+      - "127.0.0.1:8000:8000"
+      - "127.0.0.1:5000:5000"
     environment:
       TENCENT_MCP_HTTP_PORT: "8000"
       TENCENT_MCP_HTTP_HOST: "0.0.0.0"
       TENCENT_MCP_HTTP_PATH: "/mcp"
       TENCENT_MCP_SESSION_IDLE_TIMEOUT_MS: "1800000"
-      # observability: app logs + audit records -> Loki + stdout (no host log folder, no container file)
-      TENCENT_MCP_LOKI_ENDPOINT: "http://loki:3100"
-      TENCENT_MCP_AUDIT_FILE: ""
-      TENCENT_MCP_LOG_FILE: ""
-      # credentials ONLY via rotating JSON file — env vars disabled (see creds/README.md)
       TENCENT_MCP_CRED_FILE: "/app/creds/credentials.json"
       TENCENT_MCP_METADATA_FILE: "/app/config/metadata.md"
+      TENCENT_MCP_SKILLS_DIR: "/app/config/skills"
       TENCENT_MCP_APPROVAL_USER: "${TENCENT_MCP_APPROVAL_USER:-kali}"
       TENCENT_MCP_APPROVAL_PASSWORD: "${TENCENT_MCP_APPROVAL_PASSWORD:-kali}"
       TENCENTCLOUD_REGION: "${TENCENTCLOUD_REGION:-ap-singapore}"
-      # Optional safety-policy overrides (comma separated)
       TENCENT_MCP_ALLOW_MUTATIONS: "wedata:CreateWorkflow,wedata:CreateWorkflowFolder,wedata:CreateTask,wedata:CreateTriggerTask,wedata:UpdateTriggerTask,wedata:CreateTriggerWorkflow,wedata:CreateCodeFile,wedata:CreateCodeFolder,wedata:CreateTaskFolder,dlc:CreateTask,wedata:CreateTriggerWorkflowRun"
       TENCENT_MCP_READONLY_PREFIXES: "${TENCENT_MCP_READONLY_PREFIXES:-}"
       TENCENT_MCP_DENY_PREFIXES: "${TENCENT_MCP_DENY_PREFIXES:-}"
-    volumes:
-      - ./creds:/app/creds:ro         # rotating credential file (short-lived STS creds)
-      - ./config:/app/config:ro         # user-editable metadata and MCP config
-    tmpfs:
-      - /tmp:mode=1777,size=256m      # ephemeral temp scripts — never touches host, auto-cleaned
-    depends_on:
-      - loki
-    networks:
-      - mcp-net
-    healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8000/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
-      interval: 30s
-      timeout: 5s
-      retries: 3
-      start_period: 20s
-
-  loki:
-    image: grafana/loki:3.4.2
-    container_name: loki
-    restart: unless-stopped
-    command: ["-config.file=/etc/loki/loki-config.yaml"]
-    volumes:
-      - ./docker/loki/loki-config.yaml:/etc/loki/loki-config.yaml:ro
-      - loki_data:/loki
-    ports:
-      - "127.0.0.1:3100:3100"         # Loki push/query API (optional)
-    networks:
-      - mcp-net
-    healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:3100/ready || exit 1"]
-      interval: 15s
-      timeout: 5s
-      retries: 10
-      start_period: 10s
-
-  grafana:
-    image: grafana/grafana:11.5.2
-    container_name: grafana
-    restart: unless-stopped
-    environment:
+      TENCENT_MCP_LOKI_ENDPOINT: "http://localhost:3100"
+      TENCENT_MCP_AUDIT_FILE: "/app/logs/audit.ndjson"
+      TENCENT_MCP_LOG_FILE: "/app/logs/app.ndjson"
+      GF_SERVER_HTTP_PORT: "5000"
       GF_SECURITY_ADMIN_USER: "${GRAFANA_ADMIN_USER:-admin}"
       GF_SECURITY_ADMIN_PASSWORD: "${GRAFANA_ADMIN_PASSWORD:-change-me}"
       GF_USERS_ALLOW_SIGN_UP: "false"
     volumes:
-      - ./docker/grafana/provisioning:/etc/grafana/provisioning:ro
-      - grafana_data:/var/lib/grafana
-    ports:
-      - "127.0.0.1:3000:3000"         # Grafana UI
-    depends_on:
-      loki:
-        condition: service_healthy
-    networks:
-      - mcp-net
+      - ./creds:/app/creds:ro
+      - ./config:/app/config:ro
+      - tencent_mcp_data:/var/lib/grafana
+      - tencent_mcp_loki:/loki
+      - tencent_mcp_logs:/app/logs
+    tmpfs:
+      - /tmp:mode=1777,size=256m
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:3000/api/health || exit 1"]
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8000/healthz | grep -q ok && wget -qO- http://127.0.0.1:5000/api/health | grep -q ok || exit 1"]
       interval: 30s
       timeout: 5s
-      retries: 10
-      start_period: 30s
-
-networks:
-  mcp-net:
-    driver: bridge
+      retries: 3
+      start_period: 45s
 
 volumes:
-  loki_data:
-  grafana_data:
+  tencent_mcp_data:
+  tencent_mcp_loki:
+  tencent_mcp_logs:

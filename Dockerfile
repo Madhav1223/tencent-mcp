@@ -1,37 +1,42 @@
 # ---- build stage ------------------------------------------------------------
 FROM node:20.19.5-alpine3.22 AS build
 WORKDIR /app
-
 RUN apk update && apk upgrade --no-cache && rm -rf /var/cache/apk/* \
  && npm install -g npm@11.6.2 \
  && npm cache clean --force
-
 COPY package.json package-lock.json ./
 RUN npm ci
-
 COPY tsconfig.json ./
 COPY src ./src
 RUN npm run build \
  && npm prune --omit=dev
 
-# ---- runtime stage ----------------------------------------------------------
+# ---- extract grafana+loki binaries (cached layers) --------------------------
+FROM grafana/grafana:11.5.2 AS grafana
+FROM grafana/loki:3.4.2 AS loki
+
+# ---- runtime stage — single image, two ports --------------------------------
 FROM node:20.19.5-alpine3.22
 ENV NODE_ENV=production
-
-LABEL org.opencontainers.image.title="Tencent MCP Server" \
-  org.opencontainers.image.description="Tencent Cloud MCP server with safety policy and WeData/DLC tools" \
+LABEL org.opencontainers.image.title="Tencent MCP Server (single image)" \
+  org.opencontainers.image.description="Tencent Cloud MCP (8000) + Grafana (5000) + Loki (3100 internal) — dashboards pre-provisioned, PowerBI-style navigation" \
   org.opencontainers.image.version="0.1.0" \
   org.opencontainers.image.licenses="MIT" \
-  org.opencontainers.image.source="https://github.com/anomalyco/opencode" \
   org.opencontainers.image.base.name="node:20.19.5-alpine3.22"
 
 RUN apk update && apk upgrade --no-cache && rm -rf /var/cache/apk/* \
  && npm install -g npm@11.6.2 \
  && npm cache clean --force \
+ && apk add --no-cache bash ca-certificates curl tini \
  && addgroup -S tencentmcp && adduser -S tencentmcp -G tencentmcp \
- && mkdir -p /app/logs /tmp \
+ && mkdir -p /app/logs /app/config/skills /app/creds /tmp /loki/chunks /loki/rules /loki/compactor /var/lib/grafana /var/log/grafana /var/log/loki /etc/loki \
  && chown -R tencentmcp:tencentmcp /app \
  && chmod 1777 /tmp
+
+COPY --from=grafana /usr/share/grafana /usr/share/grafana
+COPY --from=grafana /etc/grafana /etc/grafana
+COPY --from=grafana /run.sh /run.sh
+COPY --from=loki /usr/bin/loki /usr/bin/loki
 
 WORKDIR /app
 COPY package.json package-lock.json ./
@@ -39,9 +44,15 @@ RUN npm ci --omit=dev && npm cache clean --force \
  && chown -R tencentmcp:tencentmcp /app
 
 COPY --from=build /app/dist ./dist
-RUN chown -R tencentmcp:tencentmcp /app
+COPY config ./config
+COPY skills ./skills
+COPY docker/grafana/provisioning /etc/grafana/provisioning
+COPY docker/loki/loki-config.yaml /etc/loki/loki-config.yaml
+COPY docker/entrypoint.sh /entrypoint.sh
 
-USER tencentmcp
+RUN chown -R tencentmcp:tencentmcp /app /etc/grafana/provisioning /etc/loki 2>/dev/null || true \
+ && chmod +x /entrypoint.sh /run.sh \
+ && mkdir -p /var/lib/grafana/plugins && chown -R tencentmcp:tencentmcp /var/lib/grafana /var/log/grafana /loki 2>/dev/null || true
 
 ENV TMPDIR=/tmp \
     TENCENT_MCP_HTTP_PORT=8000 \
@@ -49,12 +60,18 @@ ENV TMPDIR=/tmp \
     TENCENT_MCP_HTTP_PATH=/mcp \
     TENCENT_MCP_AUDIT_FILE=/app/logs/audit.ndjson \
     TENCENT_MCP_LOG_FILE=/app/logs/app.ndjson \
-    TENCENT_MCP_METADATA_FILE=/app/config/metadata.md
+    TENCENT_MCP_METADATA_FILE=/app/config/metadata.md \
+    TENCENT_MCP_SKILLS_DIR=/app/config/skills \
+    GF_SERVER_HTTP_PORT=5000 \
+    GF_PATHS_DATA=/var/lib/grafana \
+    GF_PATHS_LOGS=/var/log/grafana \
+    GF_PATHS_PLUGINS=/var/lib/grafana/plugins \
+    GF_PATHS_PROVISIONING=/etc/grafana/provisioning
 
-EXPOSE 8000
+EXPOSE 8000 5000
 STOPSIGNAL SIGTERM
+HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
+  CMD sh -c 'wget -qO- http://127.0.0.1:${TENCENT_MCP_HTTP_PORT:-8000}/healthz | grep -q ok && wget -qO- http://127.0.0.1:5000/api/health | grep -q ok || exit 1'
 
-HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
-  CMD node -e "fetch('http://127.0.0.1:'+(process.env.TENCENT_MCP_HTTP_PORT||8000)+'/healthz').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"
-
-CMD ["node", "dist/index.js"]
+ENTRYPOINT ["/sbin/tini", "--"]
+CMD ["/entrypoint.sh"]
