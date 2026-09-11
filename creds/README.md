@@ -1,37 +1,38 @@
-# Credential file injection (mount point)
+# Credential file — ONLY supported auth method
 
-The tencent-mcp container looks for a rotating credential file here by default:
+This MCP server authenticates **only** via a mounted JSON file. Env vars (`TENCENTCLOUD_SECRET_ID/_KEY/_TOKEN`) and `~/.tccli` are **disabled**.
 
-  creds/credentials.json
+## Location
 
-Format (Tencent Cloud STS / temporary credentials):
+`TENCENT_MCP_CRED_FILE=/app/creds/credentials.json` (host: `creds/credentials.json`, mounted `ro`)
+
+## Format
 
 ```json
 {
   "secretId": "AKIDxxxx",
   "secretKey": "xxxxxxxx",
-  "token": "short-lived-session-token"
+  "token": "short-lived STS token — optional, omit for long-lived keys"
 }
 ```
 
-This file is re-read by the server on every API call (cached by file mtime), so
-you can rotate the token anytime without restarting the container. Put whatever
-writes this file on the host (a cron/CLI/secret manager), or drop a fresh file
-in manually.
+Keys are case-insensitive: `secretId`/`SecretId`, `token`/`Token`/`SessionToken`/`securityToken` all work.
 
-Verify it works with: `run_wedata_workflow` / `get_caller_identity` / any
-`call_tencent_api` - the latest token is picked up live.
+## Rotation (zero restart)
 
-Alternatives (see README "Injecting short-lived credentials"):
+The file is re-read **every API call** (cached by `mtime`). Overwrite it atomically:
 
- 1. Environment variables   - TENCENTCLOUD_SECRET_ID/_KEY/_TOKEN (.env), needs a
-                              `docker compose up -d` restart on rotation.
- 2. This credential file     - live rotation, no restart (recommended).
- 3. tccli OAuth file         - run `tccli configure` on the host once, then mount
-                              your ~/.tccli into the container; the server
-                              refreshes the session token itself (mount read-write).
-                              e.g. add to docker-compose.yml:
-                                 volumes:
-                                   - ${HOME}/.tccli:/home/tencentmcp/.tccli
+```bash
+cat > creds/credentials.json <<'JSON'
+{"secretId":"AKID...","secretKey":"...","token":"..."}
+JSON
+chmod 600 creds/credentials.json
+```
 
-Never commit an actual secret here. This directory is git-ignored.
+Verify: `call get_caller_identity` via the MCP tool — new `SecretId` appears immediately. No `docker compose restart`.
+
+## Errors
+
+* `Missing Tencent Cloud credentials ... creds/credentials.json` → file absent, not valid JSON, or missing `secretId`/`secretKey`.
+
+Never commit `creds/credentials.json` — it is `.gitignored` / `.dockerignore`'d.

@@ -41,14 +41,13 @@ git clone https://github.com/YOUR_ORG/tencent-mcp.git && cd tencent-mcp
 # curl -O https://raw.githubusercontent.com/YOUR_ORG/tencent-mcp/main/.env.example
 ```
 
-**2. Configure secrets (pick ONE — never commit real values)**
+**2. Configure secrets (credentials ONLY via file — never commit real values)**
 ```bash
 cp .env.example .env
-# edit .env: TENCENTCLOUD_SECRET_ID/SECRET_KEY/TOKEN, TENCENTCLOUD_REGION,
-# TENCENT_MCP_APPROVAL_USER/PASSWORD (for dangerous SQL), GRAFANA_ADMIN_PASSWORD
-# For short-lived STS prefer rotating file (zero restart):
-#   echo '{"secretId":"AKID...","secretKey":"...","token":"..."}' > creds/credentials.json
-# See "Injecting short-lived credentials" and creds/README.md for 3 options.
+# edit .env: TENCENT_MCP_APPROVAL_USER/PASSWORD (for dangerous SQL), GRAFANA_ADMIN_PASSWORD, TENCENTCLOUD_REGION
+# credentials ONLY via creds/credentials.json (env vars are disabled):
+#   echo '{"secretId":"AKID...","secretKey":"...","token":"..."}' > creds/credentials.json && chmod 600 creds/credentials.json
+# See "Credentials" and creds/README.md — no env vars, no tccli.
 ```
 
 **3. Configure project context (no secrets)**
@@ -218,110 +217,51 @@ asking for the WeData project, workflow, region, or DLC engine:
 Tool arguments override metadata. The file is cached by modification time and
 reloaded automatically, so updating project context does not require a restart.
 Use `get_metadata_context` to verify what the server loaded. Never put Tencent
-credentials or tokens in this file; use environment variables or `creds/credentials.json`.
+credentials or tokens in this file; use `creds/credentials.json` only.
 
 ### Configuration volumes
 
 The `./config:/app/config:ro` bind mount is the user-editable configuration
 surface. Edit `config/metadata.md` without rebuilding the image. The same
 volume can hold additional non-secret config files used by future releases.
-Environment settings remain in `.env`; credentials belong in `.env` or the
-separate read-only `./creds` mount. Grafana provisioning files are also mounted
+Environment settings remain in `.env`; credentials belong **only** in the
+separate read-only `./creds` mount (see `creds/README.md`). Grafana provisioning files are also mounted
 from `./docker/grafana/provisioning`, so dashboard changes do not require an MCP
 image rebuild.
 
-## Injecting short-lived credentials
+## Credentials — file only (`creds/credentials.json`)
 
-Tencent Cloud (like most clouds) often hands out **short-lived STS credentials**.
-Three ways to get them into the container:
+> **Auth is ONLY via `creds/credentials.json`.** Env vars (`TENCENTCLOUD_SECRET_ID/_KEY/_TOKEN`) and `~/.tccli` are **disabled**.
 
-### Option 1 - environment variables (simplest, needs restart on rotation)
-
-```env
-TENCENTCLOUD_SECRET_ID=AKID...
-TENCENTCLOUD_SECRET_KEY=...
-TENCENTCLOUD_TOKEN=<temporary session token>   # optional
-```
-
-Put them in `.env`; rotate by editing `.env` and `docker compose up -d`.
-
-### Option 2 - rotating credential file (recommended, zero restart)
-
-Write your temporary credentials to `creds/credentials.json`:
+Write credentials to `creds/credentials.json` (mounted `ro` at `/app/creds/credentials.json`, re-read every call by `mtime`):
 
 ```json
 {
   "secretId": "AKID...",
   "secretKey": "...",
-  "token": "<short-lived session token>"
+  "token": "<short-lived STS token — optional>"
 }
 ```
 
-The container mounts `./creds:/app/creds` and re-reads this file on **every** API
-call (cached by file mtime - see `src/sdk.ts`). Rotation strategy:
+* Overwrite atomically on rotation — **no `docker compose restart`** needed.
+* Verify with `get_caller_identity` — reflects the new token immediately.
+* `chmod 600 creds/credentials.json`; file is `.gitignored`/`.dockerignore`'d.
+* On missing/invalid file the server returns `Missing Tencent Cloud credentials. Provide creds/credentials.json ...`.
 
-- Have whatever issues your STS token (a CLI, cron, secret manager, CI job)
-  write/overwrite `creds/credentials.json` on the host whenever it changes.
-- The server picks up the new file on the next call - **no restart needed**.
-- Verify with a tool call: `get_caller_identity` should reflect the newest token.
-
-### Option 3 - tccli OAuth (server refreshes the token itself)
-
-Run a one-time login on the host, then mount the tccli directory:
-
-```bash
-tccli configure   # choose OAuth login -> produces ~/.tccli/default.credential with a refresh token
-```
-
-Uncomment in `docker-compose.yml`:
-
-```yaml
-volumes:
-  - ${HOME}/.tccli:/home/tencentmcp/.tccli
-```
-
-The server reads `~/.tccli/default.credential`, and if the session token is
-expiring it calls tccli's OAuth endpoints to refresh it and writes the refreshed
-file back (needs the bind mount to be writable). See `src/sdk.ts`
-(`loadTcCliCredentialsRefreshed`).
-
-Precedence when more than one is present:
-**env vars > credential file > tccli OAuth**.
+See `creds/README.md`. No other auth method is supported.
 
 ## Safety policy
 
-The policy is deny-by-default. Each `call_tencent_api` request is classified:
+> Full reference: [`docs/POLICY_AND_PERMISSIONS.md`](docs/POLICY_AND_PERMISSIONS.md) — in-scope vs. manual overrides, with copy-paste `TENCENT_MCP_ALLOW_MUTATIONS` examples.
 
-1. Action starts with a **readonly prefix** -> allowed (readonly).
-   Defaults: `Describe`, `Get`, `List`, `Query`, `InquiryPrice`, `Check`,
-   `Preview`, `Count`, `Search`, `Statistic`, `Export`, `Download`.
-2. Action is an **allowlisted mutation** (e.g. engine startup or a WeData
-   workflow run) -> allowed.
-3. Action starts with a **dangerous prefix** -> blocked.
-   Defaults: `Delete`, `Destroy`, `Terminate`, `Drop`, `Remove`, `Release`,
-   `Reset`, `Purge`, `Stop`, `Kill`, `Cancel`, `Modify`, `Renew`, `Recover`, `Restart`.
-4. Anything else -> blocked (deny-by-default).
+Deny-by-default. Each `call_tencent_api` is classified:
 
-Default allowlisted mutations (engine startup for DLC/EMR/TKE, DLC SQL
-submits, WeData workflow runs):
+1. **Readonly prefix** (`Describe/Get/List/Head/Query/...` — see doc) → allowed.
+2. **Dangerous prefix** (`Delete/Destroy/Terminate/...` — see doc) → blocked.
+3. **Exact `service:Action` in allowlist** → allowed.
+4. Otherwise → blocked.
 
-```
-dlc:StartRayCluster, dlc:StartLab, dlc:SwitchDataEngine, dlc:CreateTask,
-dlc:CreateTasks, dlc:CreateSparkSessionBatchSQL, wedata:CreateTriggerWorkflowRun,
-emr:StartJobs, emr:StartSparkSubmitTask, emr:RunJobFlow,
-tke:StartKubeedgeGateway, tke:StartService
-```
-
-Override via environment variables (comma-separated):
-
-```bash
-export TENCENT_MCP_READONLY_PREFIXES="Describe,Get,List,Query,InquiryPrice,Check,Preview,Count,Search"
-export TENCENT_MCP_DENY_PREFIXES="Delete,Destroy,Terminate,Drop,Remove,Release,Reset,Purge,Stop,Kill,Cancel"
-export TENCENT_MCP_ALLOW_MUTATIONS="dlc:StartRayCluster,emr:StartJobs,my:AllowlistedAction,custom:PutObject"
-```
-
-To enable a mutation not in the list, add `<service>:<Action>` to
-`TENCENT_MCP_ALLOW_MUTATIONS`. Destructive actions are never enabled by prefix alone.
+Pre-allowlisted mutations (no override needed): `dlc:CreateTasks`, `wedata:CreateTriggerWorkflowRun`, `emr:StartJobs`, etc. (12 defaults + WeData authoring in compose). Everything else with a dangerous prefix or non-readonly requires `TENCENT_MCP_ALLOW_MUTATIONS="cos:putObject"` etc. See the doc for the full lists.
 
 ## WeData workflow runs + RCA
 
@@ -487,9 +427,8 @@ export TENCENT_MCP_LOGSTASH_PORT="5000"
 
 | Variable                                | Default            | Purpose                                  |
 |-----------------------------------------|--------------------|------------------------------------------|
-| `TENCENTCLOUD_SECRET_ID` / `_KEY` / `_TOKEN` | -              | Tencent Cloud credentials                |
+| `TENCENT_MCP_CRED_FILE`                 | `/app/creds/credentials.json` | **ONLY** credential file (env creds disabled) |
 | `TENCENTCLOUD_REGION`                   | `ap-singapore`     | Default region (all Tencent APIs incl. DLC/WeData) |
-| `TENCENT_MCP_CRED_FILE`                 | -                  | Rotating credential JSON file (re-read live; see above) |
 | `TENCENT_MCP_HTTP_PORT`                 | unset → stdio      | If set (or `MCP_TRANSPORT=http`), run HTTP|
 | `TENCENT_MCP_HTTP_HOST`                 | `0.0.0.0`          | HTTP bind host                           |
 | `TENCENT_MCP_HTTP_PATH`                 | `/mcp`             | MCP endpoint path                        |
@@ -499,7 +438,7 @@ export TENCENT_MCP_LOGSTASH_PORT="5000"
 | `TENCENT_MCP_LOKI_ENDPOINT` / `_TENANT` | -                  | Loki push endpoint                       |
 | `TENCENT_MCP_ES_ENDPOINT` / `_INDEX` / `_API_KEY` / `_USER` / `_PASSWORD` | - | Elasticsearch sink        |
 | `TENCENT_MCP_LOGSTASH_HOST` / `_PORT`   | -                  | Logstash TCP sink                        |
-| `TENCENT_MCP_READONLY_PREFIXES` / `_DENY_PREFIXES` / `_ALLOW_MUTATIONS` | defaults | Safety policy overrides |
+| `TENCENT_MCP_READONLY_PREFIXES` / `_DENY_PREFIXES` / `_ALLOW_MUTATIONS` | defaults | Safety policy overrides (see `docs/POLICY_AND_PERMISSIONS.md`) |
 
 ## Requirements
 
@@ -512,8 +451,8 @@ export TENCENT_MCP_LOGSTASH_PORT="5000"
 npm install
 npm run build
 
-export TENCENTCLOUD_SECRET_ID="your-secret-id"
-export TENCENTCLOUD_SECRET_KEY="your-secret-key"
+# credentials ONLY via file — env vars are disabled
+echo '{"secretId":"AKID...","secretKey":"...","token":"..."}' > creds/credentials.json && chmod 600 creds/credentials.json
 
 # stdio (default, e.g. for OpenCode/Claude Code local config):
 node dist/index.js
@@ -534,9 +473,9 @@ if intended.
 
 ## Security
 
-- Credentials are read from environment variables only. Never hardcode secrets.
+- Credentials ONLY via `creds/credentials.json` (env vars disabled). Never hardcode secrets.
 - A deny-by-default safety policy blocks destructive/mutating actions unless
-  explicitly allowlisted.
+  explicitly allowlisted — see `docs/POLICY_AND_PERMISSIONS.md`.
 - Every call is audited to file, Loki/Elasticsearch, and console with secrets
   redacted.
 - The container runs as a non-root user and logs are kept on a docker volume.

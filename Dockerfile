@@ -2,12 +2,17 @@
 FROM node:20.19.5-alpine3.22 AS build
 WORKDIR /app
 
+RUN apk update && apk upgrade --no-cache && rm -rf /var/cache/apk/* \
+ && npm install -g npm@11.6.2 \
+ && npm cache clean --force
+
 COPY package.json package-lock.json ./
 RUN npm ci
 
 COPY tsconfig.json ./
 COPY src ./src
-RUN npm run build
+RUN npm run build \
+ && npm prune --omit=dev
 
 # ---- runtime stage ----------------------------------------------------------
 FROM node:20.19.5-alpine3.22
@@ -20,15 +25,21 @@ LABEL org.opencontainers.image.title="Tencent MCP Server" \
   org.opencontainers.image.source="https://github.com/anomalyco/opencode" \
   org.opencontainers.image.base.name="node:20.19.5-alpine3.22"
 
-RUN addgroup -S tencentmcp && adduser -S tencentmcp -G tencentmcp
+RUN apk update && apk upgrade --no-cache && rm -rf /var/cache/apk/* \
+ && npm install -g npm@11.6.2 \
+ && npm cache clean --force \
+ && addgroup -S tencentmcp && adduser -S tencentmcp -G tencentmcp \
+ && mkdir -p /app/logs /tmp \
+ && chown -R tencentmcp:tencentmcp /app \
+ && chmod 1777 /tmp
 
 WORKDIR /app
 COPY package.json package-lock.json ./
-RUN npm ci --omit=dev && npm cache clean --force
-COPY --from=build /app/dist ./dist
+RUN npm ci --omit=dev && npm cache clean --force \
+ && chown -R tencentmcp:tencentmcp /app
 
-# Writable dirs — logs on volume, tmp inside container (never on host)
-RUN mkdir -p /app/logs /tmp && chown -R tencentmcp:tencentmcp /app && chmod 1777 /tmp
+COPY --from=build /app/dist ./dist
+RUN chown -R tencentmcp:tencentmcp /app
 
 USER tencentmcp
 

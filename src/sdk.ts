@@ -1,6 +1,5 @@
 import { createRequire } from "node:module";
-import { readFile, stat, writeFile } from "node:fs/promises";
-import { homedir } from "node:os";
+import { readFile, stat } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { dirname } from "node:path";
 import * as path from "node:path";
@@ -119,24 +118,8 @@ const COS_METHODS = [
 ];
 
 export async function resolveCredentials(): Promise<TencentCredentials> {
-  const [envCreds, fileCreds, tccliCreds] = await Promise.all([
-    Promise.resolve(resolveEnvCredentials()),
-    readCredFile(resolvedCredFile()),
-    loadTcCliCredentialsRefreshed(),
-  ]);
-  const merged: TencentCredentials = { ...(tccliCreds ?? {}), ...(fileCreds ?? {}), ...(envCreds ?? {}) };
-  return merged;
-}
-
-function resolveEnvCredentials(): TencentCredentials | null {
-  const secretId = process.env.TENCENTCLOUD_SECRET_ID;
-  const secretKey = process.env.TENCENTCLOUD_SECRET_KEY;
-  if (!secretId || !secretKey) return null;
-  const token =
-    process.env.TENCENTCLOUD_TOKEN ||
-    process.env.TENCENTCLOUD_SECURITY_TOKEN ||
-    process.env.TENCENTCLOUD_SESSION_TOKEN;
-  return { secretId, secretKey, token };
+  const fileCreds = await readCredFile(resolvedCredFile());
+  return fileCreds ?? {};
 }
 
 // --- Rotating credential file (TENCENT_MCP_CRED_FILE) -----------------------
@@ -200,143 +183,6 @@ async function readCredFile(pathName: string): Promise<TencentCredentials | null
   }
 }
 
-const TC_CLI_OAUTH_ENDPOINT = "https://cli.cloud.tencent.com";
-const REFRESH_SAFE_DUR = 5 * 60;
-
-interface TcCliCredential {
-  type?: string;
-  secretId?: string;
-  secretKey?: string;
-  token?: string;
-  expiresAt?: number;
-  oauth?: {
-    openId?: string;
-    accessToken?: string;
-    expiresAt?: number;
-    refreshToken?: string;
-    site?: string;
-  };
-}
-
-let RESOLVED_TC_CLI_META: { path: string; mtimeMs: number; creds: TencentCredentials | null } | null = null;
-
-async function loadTcCliCredentialsRefreshed(profile = "default"): Promise<TencentCredentials | null> {
-  const base = process.env.TCSLI_HOME_PREFIX
-    ? process.env.TCSLI_HOME_PREFIX
-    : path.join(homedir(), ".tccli");
-  const credPath = path.join(base, profile + ".credential");
-  try {
-    const st = await stat(credPath);
-    if (RESOLVED_TC_CLI_META && RESOLVED_TC_CLI_META.path === credPath && RESOLVED_TC_CLI_META.mtimeMs === st.mtimeMs) {
-      return RESOLVED_TC_CLI_META.creds;
-    }
-  } catch {
-    RESOLVED_TC_CLI_META = { path: credPath, mtimeMs: -1, creds: null };
-    return null;
-  }
-
-  let cred: TcCliCredential;
-  try {
-    cred = JSON.parse(await readFile(credPath, "utf8"));
-  } catch {
-    RESOLVED_TC_CLI_META = { path: credPath, mtimeMs: Date.now(), creds: null };
-    return null;
-  }
-  if (cred.type === "oauth" && cred.oauth?.refreshToken) {
-    cred = await refreshTcCliCredential(cred, credPath);
-  }
-  const resolved: TencentCredentials | null =
-    cred.secretId && cred.secretKey
-      ? { secretId: cred.secretId, secretKey: cred.secretKey, token: cred.token }
-      : null;
-  try {
-    const st2 = await stat(credPath);
-    RESOLVED_TC_CLI_META = { path: credPath, mtimeMs: st2.mtimeMs, creds: resolved };
-  } catch {
-    RESOLVED_TC_CLI_META = { path: credPath, mtimeMs: Date.now(), creds: resolved };
-  }
-  return resolved;
-}
-
-async function refreshTcCliCredential(cred: TcCliCredential, credPath: string): Promise<TcCliCredential> {
-  const now = Date.now() / 1000;
-  const oauth = cred.oauth!;
-  const needsRefresh = (cred.expiresAt ?? 0) - now < REFRESH_SAFE_DUR;
-  if (!needsRefresh) return cred;
-
-  try {
-    let accessToken = oauth.accessToken;
-    let accessExpiresAt = oauth.expiresAt ?? 0;
-    if (accessExpiresAt - now < REFRESH_SAFE_DUR) {
-      const tok = await postOAuth("refresh_user_token", {
-        TraceId: cryptoRandomUuid(),
-        RefreshToken: oauth.refreshToken,
-        OpenId: oauth.openId,
-        Site: oauth.site,
-      });
-      accessToken = tok.AccessToken;
-      accessExpiresAt = Number(tok.ExpiresAt);
-    }
-    const tmp = await postOAuth("get_temp_cred", {
-      TraceId: cryptoRandomUuid(),
-      AccessToken: accessToken,
-      Site: oauth.site,
-    });
-    const refreshed: TcCliCredential = {
-      type: "oauth",
-      secretId: tmp.SecretId,
-      secretKey: tmp.SecretKey,
-      token: tmp.Token,
-      expiresAt: Number(tmp.ExpiresAt),
-      oauth: {
-        openId: oauth.openId,
-        accessToken: accessToken,
-        expiresAt: accessExpiresAt,
-        refreshToken: oauth.refreshToken,
-        site: oauth.site,
-      },
-    };
-    try {
-      await writeFile(credPath, JSON.stringify(refreshed, null, 4), "utf8");
-    } catch {
-      // persist best-effort only; the in-memory copy is authoritative
-    }
-    return refreshed;
-  } catch {
-    return cred;
-  }
-}
-
-function cryptoRandomUuid(): string {
-  const b = new Uint8Array(16);
-  globalThis.crypto.getRandomValues(b);
-  b[6] = (b[6] & 0x0f) | 0x40;
-  b[8] = (b[8] & 0x3f) | 0x80;
-  return Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("").replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, "$1-$2-$3-$4-$5");
-}
-
-interface OAuthResponse {
-  [key: string]: unknown;
-}
-
-async function postOAuth(endpoint: string, body: Record<string, unknown>): Promise<Record<string, string>> {
-  const url = `${TC_CLI_OAUTH_ENDPOINT}/${endpoint}`;
-  const resp = await fetch(url, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  const data = (await resp.json()) as { Error?: unknown } & OAuthResponse;
-  if (!resp.ok || data.Error) {
-    throw new Error(`${endpoint} failed: ${JSON.stringify(data)}`);
-  }
-  const out: Record<string, string> = {};
-  for (const [k, v] of Object.entries(data)) {
-    if (v != null) out[k] = String(v);
-  }
-  return out;
-}
-
 export function defaultRegion(): string {
   return process.env.TENCENTCLOUD_REGION || "ap-singapore";
 }
@@ -382,20 +228,9 @@ export interface CallResult {
 }
 
 async function resolveCredentialCandidates(): Promise<TencentCredentials[]> {
-  const [envCreds, fileCreds, tccliCreds] = await Promise.all([
-    Promise.resolve(resolveEnvCredentials()),
-    readCredFile(resolvedCredFile()),
-    loadTcCliCredentialsRefreshed(),
-  ]);
-  const candidates: TencentCredentials[] = [];
-  const seen = new Set<string>();
-  for (const cred of [envCreds, fileCreds, tccliCreds]) {
-    if (!cred || !cred.secretId || !cred.secretKey) continue;
-    if (seen.has(cred.secretId)) continue;
-    seen.add(cred.secretId);
-    candidates.push({ ...cred });
-  }
-  return candidates;
+  const fileCreds = await readCredFile(resolvedCredFile());
+  if (!fileCreds || !fileCreds.secretId || !fileCreds.secretKey) return [];
+  return [{ ...fileCreds }];
 }
 
 export async function callTencentApi(
@@ -411,8 +246,7 @@ export async function callTencentApi(
   const candidates = await resolveCredentialCandidates();
   if (candidates.length === 0) {
     throw new Error(
-      "Missing Tencent Cloud credentials. Set TENCENTCLOUD_SECRET_ID and TENCENTCLOUD_SECRET_KEY, " +
-        "mount a credential file (TENCENT_MCP_CRED_FILE), or run a tccli OAuth login.",
+      "Missing Tencent Cloud credentials. Provide creds/credentials.json at TENCENT_MCP_CRED_FILE (/app/creds/credentials.json) with {secretId, secretKey, token}. Env vars and tccli are disabled.",
     );
   }
 

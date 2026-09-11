@@ -9,8 +9,6 @@ name: tencent-mcp-stack
 #
 # MCP clients connect to:  http://localhost:8000/mcp
 # Grafana (logs/audit):    http://localhost:3000   (admin / change-me)
-#
-# Prefer ELK instead? Use:  docker compose -f docker-compose.elk.yml up -d
 services:
   tencent-mcp:
     image: "${TENCENT_MCP_IMAGE:-tencent-mcp:latest}"
@@ -28,16 +26,11 @@ services:
       TENCENT_MCP_LOKI_ENDPOINT: "http://loki:3100"
       TENCENT_MCP_AUDIT_FILE: ""
       TENCENT_MCP_LOG_FILE: ""
-      # short-lived credentials: rotating JSON file (see creds/README.md).
-      # Re-read on every call by file mtime - no restart needed on rotation.
+      # credentials ONLY via rotating JSON file — env vars disabled (see creds/README.md)
       TENCENT_MCP_CRED_FILE: "/app/creds/credentials.json"
       TENCENT_MCP_METADATA_FILE: "/app/config/metadata.md"
-      TENCENT_MCP_APPROVAL_USER: "${TENCENT_MCP_APPROVAL_USER:-}"
-      TENCENT_MCP_APPROVAL_PASSWORD: "${TENCENT_MCP_APPROVAL_PASSWORD:-}"
-      # Tencent Cloud credentials (set in .env or your shell - NEVER in this file)
-      TENCENTCLOUD_SECRET_ID: "${TENCENTCLOUD_SECRET_ID:-}"
-      TENCENTCLOUD_SECRET_KEY: "${TENCENTCLOUD_SECRET_KEY:-}"
-      TENCENTCLOUD_TOKEN: "${TENCENTCLOUD_TOKEN:-}"
+      TENCENT_MCP_APPROVAL_USER: "${TENCENT_MCP_APPROVAL_USER:-kali}"
+      TENCENT_MCP_APPROVAL_PASSWORD: "${TENCENT_MCP_APPROVAL_PASSWORD:-kali}"
       TENCENTCLOUD_REGION: "${TENCENTCLOUD_REGION:-ap-singapore}"
       # Optional safety-policy overrides (comma separated)
       TENCENT_MCP_ALLOW_MUTATIONS: "wedata:CreateWorkflow,wedata:CreateWorkflowFolder,wedata:CreateTask,wedata:CreateTriggerTask,wedata:UpdateTriggerTask,wedata:CreateTriggerWorkflow,wedata:CreateCodeFile,wedata:CreateCodeFolder,wedata:CreateTaskFolder,dlc:CreateTask,wedata:CreateTriggerWorkflowRun"
@@ -46,8 +39,6 @@ services:
     volumes:
       - ./creds:/app/creds:ro         # rotating credential file (short-lived STS creds)
       - ./config:/app/config:ro         # user-editable metadata and MCP config
-      # Optional tccli OAuth login (server auto-refreshes the session token):
-      #   - ${HOME}/.tccli:/home/tencentmcp/.tccli
     tmpfs:
       - /tmp:mode=1777,size=256m      # ephemeral temp scripts — never touches host, auto-cleaned
     depends_on:

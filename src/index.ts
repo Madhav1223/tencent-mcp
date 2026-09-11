@@ -478,7 +478,7 @@ async function handleTool(name: string, args: Record<string, any>) {
     case "get_caller_identity": {
       const creds = await resolveCredentials();
       if (!creds.secretId || !creds.secretKey) {
-        return fail("Missing credentials. Set TENCENTCLOUD_SECRET_ID and TENCENTCLOUD_SECRET_KEY.");
+        return fail("Missing credentials. Provide creds/credentials.json with {secretId, secretKey, token} (TENCENT_MCP_CRED_FILE=/app/creds/credentials.json). Env vars are disabled.");
       }
       const started = Date.now();
       try {
@@ -585,7 +585,7 @@ async function handleTool(name: string, args: Record<string, any>) {
           readonly: cls.risk === "safe",
           reason: cls.risk === "safe" ? "safe read-only SQL" : "confirmed dangerous SQL",
           durationMs: Date.now() - started,
-          outcome: summary.success ? "success" : "error",
+          outcome: summary.success ? "success" : "failed",
           error: summary.success ? undefined : String((summary as any).error ?? ""),
         });
         return ok(summary);
@@ -643,7 +643,7 @@ async function handleTool(name: string, args: Record<string, any>) {
           readonly: false,
           reason: mode === "run" ? "trigger + monitor wedata workflow" : "monitor wedata workflow",
           durationMs: Date.now() - started,
-          outcome: result.passed === false ? "error" : "success",
+          outcome: result.passed === false ? "failed" : result.passed === true ? "success" : "error",
           error: result.passed === false ? (result.error_message ?? result.message) : undefined,
         });
         return ok(result);

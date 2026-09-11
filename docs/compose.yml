@@ -23,11 +23,9 @@ services:
       TENCENT_MCP_AUDIT_FILE: ""
       TENCENT_MCP_LOG_FILE: ""
       TENCENT_MCP_METADATA_FILE: "/app/config/metadata.md"
+      TENCENT_MCP_CRED_FILE: "/app/creds/credentials.json"
       TENCENT_MCP_APPROVAL_USER: "${TENCENT_MCP_APPROVAL_USER:-}"
       TENCENT_MCP_APPROVAL_PASSWORD: "${TENCENT_MCP_APPROVAL_PASSWORD:-}"
-      TENCENTCLOUD_SECRET_ID: "${TENCENTCLOUD_SECRET_ID:-}"
-      TENCENTCLOUD_SECRET_KEY: "${TENCENTCLOUD_SECRET_KEY:-}"
-      TENCENTCLOUD_TOKEN: "${TENCENTCLOUD_TOKEN:-}"
       TENCENTCLOUD_REGION: "${TENCENTCLOUD_REGION:-ap-singapore}"
       TENCENT_MCP_ALLOW_MUTATIONS: "${TENCENT_MCP_ALLOW_MUTATIONS:-}"
       TENCENT_MCP_READONLY_PREFIXES: "${TENCENT_MCP_READONLY_PREFIXES:-}"
@@ -35,7 +33,6 @@ services:
     volumes:
       - ./creds:/app/creds:ro
       - ./config:/app/config:ro
-      # - ${HOME}/.tccli:/home/tencentmcp/.tccli  # uncomment for tccli OAuth
     tmpfs:
       - /tmp:mode=1777,size=256m
     depends_on:

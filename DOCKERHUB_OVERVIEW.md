@@ -53,20 +53,15 @@ Tools: `list_tencent_services`, `list_service_actions`, `call_tencent_api`, `get
 
 ---
 
-## Credentials (pick ONE, never bake into image)
+## Credentials — file ONLY (env vars disabled)
 
-1. **Env vars** (`.env`, needs restart on rotation):
-   `TENCENTCLOUD_SECRET_ID` / `SECRET_KEY` / `TOKEN`, `TENCENTCLOUD_REGION=ap-singapore`
+**Auth ONLY via `creds/credentials.json`** (`TENCENT_MCP_CRED_FILE=/app/creds/credentials.json`, mounted `ro`, re-read every call by `mtime`, `chmod 600`). No env vars, no `~/.tccli`.
 
-2. **Rotating file** (recommended, zero restart) — `creds/credentials.json`:
-   ```json
-   {"secretId":"AKID...","secretKey":"...","token":"..."}
-   ```
-   Mounted `./creds:/app/creds:ro`, re-read every call by mtime.
+```json
+{"secretId":"AKID...","secretKey":"...","token":"..."}
+```
 
-3. **tccli OAuth** — `~/.tccli/default.credential` mounted `${HOME}/.tccli:/home/tencentmcp/.tccli`, server auto-refreshes token.
-
-Precedence: env > file > tccli. Verify via `get_caller_identity`.
+Create/rotate: `echo '{"secretId":"AKID...","secretKey":"..."}' > creds/credentials.json` → live reload, verify via `get_caller_identity`. See `creds/README.md` + `docs/POLICY_AND_PERMISSIONS.md` for permission scope.
 
 ---
 
@@ -129,11 +124,9 @@ services:
       TENCENT_MCP_LOKI_ENDPOINT: "http://loki:3100"
       TENCENT_MCP_AUDIT_FILE: ""
       TENCENT_MCP_LOG_FILE: ""
+      TENCENT_MCP_CRED_FILE: "/app/creds/credentials.json"
       TENCENT_MCP_APPROVAL_USER: "${TENCENT_MCP_APPROVAL_USER:-}"
       TENCENT_MCP_APPROVAL_PASSWORD: "${TENCENT_MCP_APPROVAL_PASSWORD:-}"
-      TENCENTCLOUD_SECRET_ID: "${TENCENTCLOUD_SECRET_ID:-}"
-      TENCENTCLOUD_SECRET_KEY: "${TENCENTCLOUD_SECRET_KEY:-}"
-      TENCENTCLOUD_TOKEN: "${TENCENTCLOUD_TOKEN:-}"
       TENCENTCLOUD_REGION: "${TENCENTCLOUD_REGION:-ap-singapore}"
       TENCENT_MCP_ALLOW_MUTATIONS: "${TENCENT_MCP_ALLOW_MUTATIONS:-}"
       TENCENT_MCP_READONLY_PREFIXES: "${TENCENT_MCP_READONLY_PREFIXES:-}"

@@ -11,7 +11,7 @@ export interface AuditEntry {
   readonly?: boolean;
   reason?: string;
   durationMs?: number;
-  outcome?: "success" | "error" | "blocked";
+  outcome?: "success" | "error" | "blocked" | "failed";
   error?: string;
 }
 
@@ -67,10 +67,10 @@ export class AuditLogger {
   }
 
   async record(entry: AuditEntry): Promise<void> {
-    const outcome = entry.allowed ? entry.outcome : "blocked";
+    const outcome = entry.allowed ? entry.outcome ?? "success" : "blocked";
     const record = {
       "@timestamp": new Date().toISOString(),
-      level: outcome === "error" ? "error" : outcome === "blocked" ? "warning" : "info",
+      level: outcome === "error" || outcome === "failed" ? "error" : outcome === "blocked" ? "warning" : "info",
       event: {
         action: "tencent-mcp-api-call",
         category: ["process"],
