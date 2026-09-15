@@ -111,7 +111,8 @@ This is a **single-image stack** (multi-stage build: `node:build` → `grafana` 
 | `5000` | `http://localhost:5000`           | Grafana (dashboards baked in)             |
 | *(internal 3100)* | `http://localhost:3100`  | Loki (inside same container, not exposed) |
 
-Logs are persisted to the named docker volume `mcp_audit_logs` (`/app/logs`):
+Logs are persisted to the named docker volumes `tencent_mcp_logs` (`/app/logs`),
+`tencent_mcp_loki` (`/loki`) and `tencent_mcp_data` (`/var/lib/grafana`):
 `audit.ndjson` (every API call) and `app.ndjson` (server/request logs).
 The same records are pushed to Loki, so you can query them in Grafana without
 reading volumes.
@@ -129,7 +130,6 @@ Provisioned defaults have `disableDeletion: true` + `allowUiUpdates: true`.
 
 The `tencent-mcp` image is **self-contained**: MCP + Grafana + Loki + dashboards in one
 image (no extra `grafana/loki` pulls). Share the image alone and users get observability.
-Legacy `docker-compose.multi.yml` (3 containers) is kept for reference.
 
 ### Connecting an MCP client
 
@@ -181,20 +181,13 @@ returns the agent briefing (see "Agent Readme & Cold Start" below).
    {job="tencent-mcp"} | json | level="error"
    {job="tencent-mcp-audit", outcome="blocked"} | json | line_format "{{.source.decision_reason}}"
    ```
-   All audit records are also on volume `mcp_audit_logs` (`/app/logs/audit.ndjson` + `app.ndjson`) as Loki source-of-truth fallback: `docker volume inspect mcp_audit_logs` or `docker compose exec tencent-mcp cat /app/logs/audit.ndjson`.
+    All audit records are also on volume `tencent_mcp_logs` (`/app/logs/audit.ndjson` + `app.ndjson`) as Loki source-of-truth fallback: `docker volume inspect tencent_mcp_logs` or `docker compose exec tencent-mcp cat /app/logs/audit.ndjson`.
 
 ### ELK alternative
 
-ELK is heavy (multi-GB images, several GB of RAM). If you still want it:
-
-```bash
-docker compose -f docker-compose.elk.yml up -d --build
-# Kibana: http://localhost:5601
-# indexes: tencent-mcp-audit (audit), mcp-logs-* (app logs via Logstash)
-```
-
-The ELK file also uses `TENCENT_MCP_IMAGE`; remove `--build` when using a
-published image.
+ELK support has been removed. The single-image stack uses **Loki + Grafana** only.
+If you need Elasticsearch, configure `TENCENT_MCP_ES_ENDPOINT` / `TENCENT_MCP_ES_INDEX` and
+`TENCENT_MCP_LOGSTASH_HOST` / `TENCENT_MCP_LOGSTASH_PORT` — the app will push JSON lines to those sinks directly without an extra compose file.
 
 ## Project metadata
 
@@ -437,7 +430,7 @@ export TENCENT_MCP_LOKI_ENDPOINT="http://localhost:3100"  # single image interna
 export TENCENT_MCP_LOKI_TENANT=""          # optional tenant id
 ```
 
-Elasticsearch (used by `docker-compose.elk.yml`):
+Elasticsearch (optional sink):
 
 ```bash
 export TENCENT_MCP_ES_ENDPOINT="https://your-es:9200"   # required to enable ES
@@ -448,7 +441,7 @@ export TENCENT_MCP_ES_USER="elastic"
 export TENCENT_MCP_ES_PASSWORD="changeme"
 ```
 
-Logstash (used by `docker-compose.elk.yml`) accepts JSON-lines over TCP 5000:
+Logstash (optional sink) accepts JSON-lines over TCP 5000:
 
 ```bash
 export TENCENT_MCP_LOGSTASH_HOST="logstash"

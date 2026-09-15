@@ -367,7 +367,6 @@ Deny-by-default — only \`Describe/Get/List/Query/Check\` prefixes + explicit a
   const interval = setInterval(sweep, 60_000);
   interval.unref();
 
-  const started = new Date();
   return new Promise((resolve) => {
     server.listen(port, host, () => {
       logger.info("tencent-mcp http server listening", {
@@ -388,6 +387,5 @@ Deny-by-default — only \`Describe/Get/List/Query/Check\` prefixes + explicit a
         },
       });
     });
-    void started;
   });
 }

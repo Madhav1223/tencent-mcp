@@ -21,7 +21,6 @@ import { runWedataWorkflow } from "./wedata.js";
 import { getLogger } from "./log.js";
 import { getMetadataContext, loadMetadata } from "./metadata.js";
 import { createApproval, isApprovalCredentialsConfigured, sqlFingerprint } from "./approval.js";
-import { Buffer } from "node:buffer";
 
 const TOOLS: Tool[] = [
   {

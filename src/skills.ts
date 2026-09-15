@@ -9,12 +9,9 @@ export interface SkillFile {
 
 const SEARCH_DIRS = [
   process.env.TENCENT_MCP_SKILLS_DIR ?? "",
-  process.env.TENCENT_MCP_CONFIG_DIR ?? "",
   "/app/config/skills",
   "config/skills",
-  "./config/skills",
   "skills",
-  "./skills",
 ].filter(Boolean);
 
 export async function listSkills(): Promise<SkillFile[]> {
@@ -44,10 +41,4 @@ export async function listSkills(): Promise<SkillFile[]> {
   const uniq = new Map<string, SkillFile>();
   for (const s of out) if (!uniq.has(s.name)) uniq.set(s.name, s);
   return [...uniq.values()].sort((a, b) => a.name.localeCompare(b.name));
-}
-
-export async function skillsSummary(): Promise<string> {
-  const skills = await listSkills();
-  if (skills.length === 0) return "_No skills configured._ Place `.md` files in `config/skills/` (mounted at `/app/config/skills`).";
-  return skills.map((s) => `- **${s.name}** \`${s.path}\` — ${s.content.split("\n")[0].slice(0, 120)}`).join("\n");
 }
