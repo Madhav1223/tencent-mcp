@@ -9,27 +9,87 @@
 ## Pull & Run (30s)
 
 ```bash
-docker pull mppnp/tencent-mcp:0.1.1  # or :latest (=0.1.1 distinct from 0.1.0)
-git clone https://github.com/Madhav1223/tencent-mcp.git && cd tencent-mcp
-cp .env.example .env        # set TENCENT_MCP_APPROVAL_USER/PASSWORD + GRAFANA_ADMIN_PASSWORD
-# credentials ONLY via file (env vars disabled):
+docker pull mppnp/tencent-mcp:0.1.1  # or :latest (=0.1.1)
+mkdir tencent-mcp && cd tencent-mcp
+# 1) create creds + config (file ONLY, env vars disabled)
+mkdir -p creds config/skills
 echo '{"secretId":"AKID...","secretKey":"...","token":"..."}' > creds/credentials.json && chmod 600 creds/credentials.json
-# project defaults (no secrets):
-vi config/metadata.md       # region, wedata project/workflow, dlc engine/database
+cat > config/metadata.md <<'MD'
+# Tencent MCP metadata
+```json
+{
+  "defaults": {"region": "ap-singapore"},
+  "wedata": {"project_id": "p-xxxx","workflow_id": "wf-xxxx","region": "ap-singapore"},
+  "dlc": {"data_engine_name": "my-engine","database": "analytics","catalog": "DataLakeCatalog","region": "ap-singapore"}
+}
+```
+MD
+# 2) save compose.yml below as docker-compose.yml then:
 docker compose up -d        # healthz && loki/ready && grafana → healthy (~60s)
 curl http://127.0.0.1:8000/                # endpoint index
 curl http://127.0.0.1:8000/healthz         # {"ok":true}
 curl http://127.0.0.1:8000/sts             # STS caller identity (also /health/sts, /healthz?sts=1)
 curl http://127.0.0.1:8000/mcp/readme      # agent cold-start briefing
-open http://localhost:5000                # Grafana admin / $GRAFANA_ADMIN_PASSWORD
+open http://localhost:5000                # Grafana admin / change-me
 ```
 
 **Without compose:**
 ```bash
-docker run --rm -p 127.0.0.1:8000:8000 -p 127.0.0.1:5000:5000 --env-file .env \
+docker run --rm -p 127.0.0.1:8000:8000 -p 127.0.0.1:5000:5000 \
   -v "$(pwd)/config:/app/config:ro" -v "$(pwd)/creds:/app/creds:ro" \
   -v tencent_mcp_logs:/app/logs -v tencent_mcp_skills:/app/skills \
-  --tmpfs /tmp:mode=1777,size=256m mppnp/tencent-mcp:0.1.1
+  -e TENCENT_MCP_APPROVAL_USER=operator -e TENCENT_MCP_APPROVAL_PASSWORD=change-me \
+  -e TENCENTCLOUD_REGION=ap-singapore --tmpfs /tmp:mode=1777,size=256m mppnp/tencent-mcp:0.1.1
+```
+
+### `docker-compose.yml` (copy as is)
+
+```yaml
+name: tencent-mcp-single
+services:
+  tencent-mcp:
+    image: mppnp/tencent-mcp:0.1.1
+    container_name: tencent-mcp
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8000:8000"
+      - "127.0.0.1:5000:5000"
+    environment:
+      TENCENT_MCP_HTTP_PORT: "8000"
+      TENCENT_MCP_HTTP_HOST: "0.0.0.0"
+      TENCENT_MCP_HTTP_PATH: "/mcp"
+      TENCENT_MCP_CRED_FILE: "/app/creds/credentials.json"
+      TENCENT_MCP_METADATA_FILE: "/app/config/metadata.md"
+      TENCENT_MCP_SKILLS_DIR: "/app/config/skills"
+      TENCENT_MCP_KNOWLEDGE_DIR: "/app/skills"
+      TENCENT_MCP_APPROVAL_USER: "operator"
+      TENCENT_MCP_APPROVAL_PASSWORD: "change-me"
+      TENCENTCLOUD_REGION: "ap-singapore"
+      TENCENT_MCP_LOKI_ENDPOINT: "http://localhost:3100"
+      TENCENT_MCP_AUDIT_FILE: "/app/logs/audit.ndjson"
+      TENCENT_MCP_LOG_FILE: "/app/logs/app.ndjson"
+      GF_SECURITY_ADMIN_USER: "admin"
+      GF_SECURITY_ADMIN_PASSWORD: "change-me"
+    volumes:
+      - ./creds:/app/creds:ro
+      - ./config:/app/config:ro
+      - tencent_mcp_data:/var/lib/grafana
+      - tencent_mcp_loki:/loki
+      - tencent_mcp_logs:/app/logs
+      - tencent_mcp_skills:/app/skills
+    tmpfs:
+      - /tmp:mode=1777,size=256m
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8000/healthz | grep -q ok && wget -qO- http://127.0.0.1:3100/ready | grep -q ready && wget -qO- http://127.0.0.1:5000/api/health | grep -q ok || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+volumes:
+  tencent_mcp_data:
+  tencent_mcp_loki:
+  tencent_mcp_logs:
+  tencent_mcp_skills:
 ```
 
 | Port | Endpoint | Purpose |
@@ -104,9 +164,7 @@ Full env: `README.md` + `.env.example`. Image: `org.opencontainers.image.version
 
 ---
 
-## Links
+## Tags
 
-- **GitHub:** `https://github.com/Madhav1223/tencent-mcp`
-- **Compose:** `docker-compose.yml` (MCP `8000` + Grafana `5000`, Loki internal)
-- **Tags:** `0.1.1` (current, `c750a1dc`, distinct from `0.1.0 9615bea`), `latest` → `0.1.1`
-- **Issues:** GitHub Issues
+- `0.1.1` (current, `c750a1dc`, distinct from `0.1.0 9615bea`), `latest` → `0.1.1`
+- Pull: `docker pull mppnp/tencent-mcp:0.1.1`
