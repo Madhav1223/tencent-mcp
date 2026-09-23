@@ -1,146 +1,112 @@
-# Tencent MCP Server
+# Tencent MCP — Unified Tencent Cloud Gateway (Single Image)
 
-Unified **Model Context Protocol (MCP)** server for Tencent Cloud — one container, every Tencent Cloud SDK service (256 services: COS, CVM, TKE, CLS, CAM, STS, DLC, WeData, EMR, etc.) plus safe SQL + workflow RCA + audit.
+**`mppnp/tencent-mcp:0.1.1` / `latest`** — one container, **256 Tencent Cloud services** (COS, CVM, TKE, CLS, CAM, STS, DLC, WeData, EMR, TKE, …) via `tencentcloud-sdk-nodejs` + `cos-nodejs-sdk-v5` as MCP tools. `linux/amd64` · `node:20-alpine` · `tencentmcp:1000` non-root · `MIT` · `1.17GB` → `~220MB slim` available.
 
-**Image:** `mppnp/tencent-mcp` — `0.1.0` / `latest` · `linux/amd64` · Node 20.19.5-alpine3.22 · non-root · MIT
+> **Single-image:** `MCP :8000` + `Grafana :5000` + `Loki :3100` (internal, not host-exposed) with pre-provisioned dashboards — no separate `grafana/loki` compose needed.
 
 ---
 
 ## Pull & Run (30s)
 
 ```bash
-docker pull mppnp/tencent-mcp:latest
-# or with compose (includes Loki + Grafana prebuilt dashboard):
-git clone https://github.com/YOUR_ORG/tencent-mcp.git && cd tencent-mcp
-cp .env.example .env        # fill Tencent Cloud creds
-# edit config/metadata.md   # project defaults (no secrets)
-docker compose pull
-docker compose up -d        # pin version with TENCENT_MCP_IMAGE=mppnp/tencent-mcp:0.1.0
-curl http://127.0.0.1:8000/healthz
-open http://localhost:5000  # Grafana admin / $GRAFANA_ADMIN_PASSWORD
+docker pull mppnp/tencent-mcp:0.1.1  # or :latest (=0.1.1 distinct from 0.1.0)
+git clone https://github.com/Madhav1223/tencent-mcp.git && cd tencent-mcp
+cp .env.example .env        # set TENCENT_MCP_APPROVAL_USER/PASSWORD + GRAFANA_ADMIN_PASSWORD
+# credentials ONLY via file (env vars disabled):
+echo '{"secretId":"AKID...","secretKey":"...","token":"..."}' > creds/credentials.json && chmod 600 creds/credentials.json
+# project defaults (no secrets):
+vi config/metadata.md       # region, wedata project/workflow, dlc engine/database
+docker compose up -d        # healthz && loki/ready && grafana → healthy (~60s)
+curl http://127.0.0.1:8000/                # endpoint index
+curl http://127.0.0.1:8000/healthz         # {"ok":true}
+curl http://127.0.0.1:8000/sts             # STS caller identity (also /health/sts, /healthz?sts=1)
+curl http://127.0.0.1:8000/mcp/readme      # agent cold-start briefing
+open http://localhost:5000                # Grafana admin / $GRAFANA_ADMIN_PASSWORD
 ```
 
-Compose stack (single image):
-
-| Service | Endpoint | Purpose |
-|---|---|---|
-| `tencent-mcp` | `http://localhost:8000/mcp` | Unified MCP (Streamable HTTP) |
-| `grafana` | `http://localhost:5000` | Dashboards (baked in) |
-| `loki` | `http://localhost:3100` (internal, via `127.0.0.1 loki`) | Log storage (inside same container) |
-
-Without compose:
+**Without compose:**
 ```bash
-docker run --rm -p 127.0.0.1:8000:8000 --env-file .env \
+docker run --rm -p 127.0.0.1:8000:8000 -p 127.0.0.1:5000:5000 --env-file .env \
   -v "$(pwd)/config:/app/config:ro" -v "$(pwd)/creds:/app/creds:ro" \
-  --tmpfs /tmp:mode=1777,size=256m mppnp/tencent-mcp:latest  # or :0.1.0 to pin
+  -v tencent_mcp_logs:/app/logs -v tencent_mcp_skills:/app/skills \
+  --tmpfs /tmp:mode=1777,size=256m mppnp/tencent-mcp:0.1.1
 ```
+
+| Port | Endpoint | Purpose |
+|---|---|---|
+| `8000` | `http://localhost:8000/` | Index of all endpoints |
+| `8000` | `http://localhost:8000/mcp` | MCP Streamable HTTP (`mcp-session-id`) |
+| `8000` | `http://localhost:8000/mcp/readme` | Agent readme (markdown/JSON) |
+| `8000` | `http://localhost:8000/healthz` | Health (`ok, version, time`) + `?sts=1` adds STS |
+| `8000` | `http://localhost:8000/sts` | STS `GetCallerIdentity` (also `/health/sts`) |
+| `8000` | `http://localhost:8000/approvals/:id` | Human approval for dangerous SQL (Basic auth) |
+| `5000` | `http://localhost:5000` | Grafana (dashboards baked in) |
+| `3100` | `http://localhost:3100` **internal** (`127.0.0.1 loki`) | Loki (not host-exposed) |
 
 ---
 
-## MCP Client
+## MCP Clients
 
-**OpenCode** (`opencode.json`):
-```json
-"mcp": { "tencent-mcp": { "type": "remote", "url": "http://localhost:8000/mcp" } }
-```
+**OpenCode** (`opencode.json`): `{"mcp":{"tencent-mcp":{"type":"remote","url":"http://localhost:8000/mcp"}}}`
+**Claude Code** (`~/.claude.json`): `{"mcpServers":{"tencent-mcp":{"type":"http","url":"http://localhost:8000/mcp"}}}`
 
-**Claude Code** (`~/.claude.json`):
-```json
-"mcpServers": { "tencent-mcp": { "type": "http", "url": "http://localhost:8000/mcp" } }
-```
+Tools: `list_tencent_services`, `list_service_actions`, `call_tencent_api`, `get_caller_identity`, `get_audit_policy`, `get_metadata_context`, `run_dlc_sql`, `run_wedata_workflow`, `save_knowledge`, `list_knowledge`, `promote_knowledge`
 
-Tools: `list_tencent_services`, `list_service_actions`, `call_tencent_api`, `get_caller_identity`, `get_audit_policy`, `get_metadata_context`, `run_dlc_sql`, `run_wedata_workflow`
+Health: `GET /` → all endpoints brief (JSON or `text/html`), `GET /healthz`, `GET /sts` — all logged.
 
 ---
 
-## Credentials — file ONLY (env vars disabled)
+## Credentials — file ONLY (host-editable)
 
-**Auth ONLY via `creds/credentials.json`** (`TENCENT_MCP_CRED_FILE=/app/creds/credentials.json`, mounted `ro`, re-read every call by `mtime`, `chmod 600`). No env vars, no `~/.tccli`.
+**Only `creds/credentials.json`** (`TENCENT_MCP_CRED_FILE=/app/creds/credentials.json`, `ro`, re-read by `mtime`, `chmod 600`, `.gitignored`). Env `TENCENTCLOUD_SECRET_ID` disabled.
 
 ```json
 {"secretId":"AKID...","secretKey":"...","token":"..."}
 ```
 
-Create/rotate: `echo '{"secretId":"AKID...","secretKey":"..."}' > creds/credentials.json` → live reload, verify via `get_caller_identity`. See `creds/README.md` + `docs/POLICY_AND_PERMISSIONS.md` for permission scope.
+Rotate atomically — no restart, `get_caller_identity` reflects immediately. Container runs as `tencentmcp:1000` (matches host `1000`) + `chmod a+rw` loop so `vi` on host works even for files created via `save_knowledge`.
 
 ---
 
-## Safety & Approval
+## Safety — deny-by-default, every request logged & policy-checked
 
-Deny-by-default. Only `Describe/Get/List/Query/...` and allowlisted mutations (`dlc:CreateTasks`, `wedata:CreateTriggerWorkflowRun`, `emr:StartJobs`, etc.) pass. Dangerous prefixes (`Delete/Drop/Terminate/...`) blocked. Override via `TENCENT_MCP_ALLOW_MUTATIONS`, `READONLY_PREFIXES`, `DENY_PREFIXES`.
+Only `Describe/Get/List/Head/Query/...` + allowlisted `dlc:CreateTasks`, `wedata:CreateTriggerWorkflowRun`, `emr:StartJobs` pass. `Delete/Drop/Terminate/...` blocked (`TENCENT_MCP_ALLOW_MUTATIONS` to allow per-service).
 
-Dangerous SQL (`INSERT/UPDATE/DELETE/DROP/ALTER/CREATE...`) requires human approval (`TENCENT_MCP_APPROVAL_USER/PASSWORD`):
-```bash
-curl -u $USER:$PASS http://localhost:8000/approvals/$ID
-curl -u $USER:$PASS -d '{"approve":true}' http://localhost:8000/approvals/$ID
-```
+Dangerous SQL (`INSERT/UPDATE/DELETE/DROP/ALTER/CREATE...`) is blocked — `SHOW CREATE TABLE` is **safe** (display-only). Requires `POST /approvals/:id {"approve":true}` with `TENCENT_MCP_APPROVAL_USER/PASSWORD`.
+
+Every `MCP tool` + `HTTP` + `Tencent API` is `checkedCall` → `SafetyPolicy` → structured log → audit (`/app/logs/audit.ndjson` → Loki `job=tencent-mcp-audit`, secrets `[REDACTED]`).
 
 ---
 
-## Observability — Prebuilt Grafana Dashboard
+## Knowledge Base — MCP manages itself
 
-Every call audited (secrets redacted) and pushed to Loki + stdout — no host log folder, temp in `/tmp` tmpfs auto-cleaned.
+MCP persists lessons without host mount:
 
-Dashboard **`Tencent MCP - Operations`** (`uid:tencent-mcp-audit`, 15s refresh) auto-provisioned at `http://localhost:5000` (Tencent MCP folder):
+- `save_knowledge {title,content,status=refined|unrefined}` → `/app/skills/refined|unrefined/*.md` (`tencent_mcp_skills` volume, host-editable via `1000` + `664`)
+- `list_knowledge`, `promote_knowledge` (unrefined → refined after validation)
+- Auto-discovered in `GET /mcp/readme` alongside `config/skills/` (ro, single mount) + `skills/` (repo)
 
-- API calls / Failed / Blocked / WeData failures counters
-- Traffic over time (by outcome), Top 10 services
-- Recent audit entries (`{job="tencent-mcp-audit"}|json`), WeData failures, App errors
+---
 
-Explore LogQL:
-```
-{job="tencent-mcp-audit"}|json|service="wedata" and outcome="error"
-{job="tencent-mcp-audit"}|= "workflow_execution_id=exec-123"
-{job="tencent-mcp",level="error"}|json
-```
+## Observability — Prebuilt Grafana
+
+Every call → Loki `3100` internal (entrypoint waits for `ready`). Dashboards `Tencent MCP - Operations` (`tencent-mcp-audit`) + `Report` auto-provisioned (`http://loki:3100` via `127.0.0.1 loki`).
+
+Explore: `{job="tencent-mcp-audit"}|json|service="wedata" outcome="error"` — volumes `/app/logs` fallback.
 
 ---
 
 ## Config
 
-`config/metadata.md` — stable non-secret defaults (region, WeData project/workflow, DLC engine/database) auto-reloaded by mtime. Env overrides file.
+`config/metadata.md` — JSON-in-Markdown region/wedata/dlc defaults, hot-reloaded. `.env` for non-secret overrides, `TENCENT_MCP_KNOWLEDGE_DIR=/app/skills`.
 
-Full env list: see GitHub `README.md` + `.env.example`. Image meta: `org.opencontainers.image.version=0.1.0`, `licenses=MIT`.
-
----
-
-## Compose file
-
-Single-image `docker-compose.yml` (MCP 8000 + Grafana 5000, Loki internal):
-
-```yaml
-name: tencent-mcp-single
-services:
-  tencent-mcp:
-    image: "${TENCENT_MCP_IMAGE:-tencent-mcp:latest}"
-    build: { context: ., dockerfile: Dockerfile }
-    container_name: tencent-mcp
-    restart: unless-stopped
-    ports: ["127.0.0.1:8000:8000", "127.0.0.1:5000:5000"]
-    environment:
-      TENCENT_MCP_HTTP_PORT: "8000"
-      TENCENT_MCP_HTTP_HOST: "0.0.0.0"
-      TENCENT_MCP_HTTP_PATH: "/mcp"
-      TENCENT_MCP_LOKI_ENDPOINT: "http://localhost:3100"
-      TENCENT_MCP_AUDIT_FILE: "/app/logs/audit.ndjson"
-      TENCENT_MCP_LOG_FILE: "/app/logs/app.ndjson"
-      TENCENT_MCP_CRED_FILE: "/app/creds/credentials.json"
-      TENCENT_MCP_APPROVAL_USER: "${TENCENT_MCP_APPROVAL_USER:-kali}"
-      TENCENT_MCP_APPROVAL_PASSWORD: "${TENCENT_MCP_APPROVAL_PASSWORD:-kali}"
-      TENCENTCLOUD_REGION: "${TENCENTCLOUD_REGION:-ap-singapore}"
-    volumes:
-      - ./creds:/app/creds:ro
-      - ./config:/app/config:ro
-      - tencent_mcp_data:/var/lib/grafana
-      - tencent_mcp_loki:/loki
-      - tencent_mcp_logs:/app/logs
-volumes: { tencent_mcp_data: {}, tencent_mcp_loki: {}, tencent_mcp_logs: {} }
-```
+Full env: `README.md` + `.env.example`. Image: `org.opencontainers.image.version=0.1.1`, `MIT`.
 
 ---
 
 ## Links
 
-- GitHub: `https://github.com/YOUR_ORG/tencent-mcp` (compose + provisioning)
-- Docs: `README.md` in repo (WeData RCA, DLC SQL, COS, security)
-- Issues: GitHub Issues
+- **GitHub:** `https://github.com/Madhav1223/tencent-mcp`
+- **Compose:** `docker-compose.yml` (MCP `8000` + Grafana `5000`, Loki internal)
+- **Tags:** `0.1.1` (current, `c750a1dc`, distinct from `0.1.0 9615bea`), `latest` → `0.1.1`
+- **Issues:** GitHub Issues
