@@ -44,6 +44,7 @@ const DEFAULT_ALLOWED_MUTATIONS = [
   "dlc:SwitchDataEngine",
   "dlc:CreateTask",
   "dlc:CreateTasks",
+  "dlc:CreateTaskSync",
   "dlc:CreateSparkSessionBatchSQL",
   "wedata:CreateTriggerWorkflowRun",
   "emr:StartJobs",

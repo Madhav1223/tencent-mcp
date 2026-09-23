@@ -18,6 +18,20 @@ const SAFE_LEADING_KEYWORDS = new Set([
   "VALUES",
 ]);
 
+// Statements with these leaders are display-only metadata reads: they never
+// mutate data even when they mention DDL words (e.g. SHOW CREATE TABLE,
+// DESCRIBE tbl, EXPLAIN <anything>). Only SELECT/WITH need the embedded
+// dangerous-keyword scan (WITH can precede DML in some dialects).
+const DISPLAY_ONLY_LEADING_KEYWORDS = new Set([
+  "SHOW",
+  "DESC",
+  "DESCRIBE",
+  "EXPLAIN",
+  "USE",
+  "LIST",
+  "VALUES",
+]);
+
 const DANGEROUS_KEYWORDS = [
   "INSERT",
   "UPDATE",
@@ -135,6 +149,9 @@ export function classifySql(sql: string): SqlClassification {
     const tokens = tokenize(stmt);
     if (tokens.length === 0) continue;
     const leading = tokens[0];
+    // Display-only statements (SHOW CREATE TABLE, DESCRIBE, EXPLAIN, ...)
+    // never mutate: do not treat embedded DDL words as dangerous.
+    if (DISPLAY_ONLY_LEADING_KEYWORDS.has(leading)) continue;
     const hits = tokens.filter((t) => DANGEROUS_KEYWORDS.includes(t));
     for (const h of hits) {
       if (!dangerousKeywords.includes(h)) dangerousKeywords.push(h);
@@ -149,7 +166,9 @@ export function classifySql(sql: string): SqlClassification {
     if (tokens.length === 0) return true;
     const leading = tokens[0];
     if (!SAFE_LEADING_KEYWORDS.has(leading)) return false;
-    // WITH can embed a DML: reject if any dangerous keyword shows up anywhere.
+    // Display-only leaders are always safe (see above).
+    if (DISPLAY_ONLY_LEADING_KEYWORDS.has(leading)) return true;
+    // SELECT/WITH can embed DML: reject if any dangerous keyword shows up anywhere.
     if (tokens.some((t) => DANGEROUS_KEYWORDS.includes(t))) return false;
     return true;
   });

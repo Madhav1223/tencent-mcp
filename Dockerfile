@@ -27,9 +27,9 @@ LABEL org.opencontainers.image.title="Tencent MCP Server (single image)" \
 RUN apk update && apk upgrade --no-cache && rm -rf /var/cache/apk/* \
  && npm install -g npm@11.6.2 \
  && npm cache clean --force \
- && apk add --no-cache bash ca-certificates curl tini \
+ && apk add --no-cache bash ca-certificates curl tini wget \
  && addgroup -S tencentmcp && adduser -S tencentmcp -G tencentmcp \
- && mkdir -p /app/logs /app/config/skills /app/creds /tmp /loki/chunks /loki/rules /loki/compactor /var/lib/grafana /var/log/grafana /var/log/loki /etc/loki \
+ && mkdir -p /app/logs /app/config/skills /app/skills/refined /app/skills/unrefined /app/creds /tmp /loki/chunks /loki/rules /loki/compactor /var/lib/grafana /var/log/grafana /var/log/loki /etc/loki \
  && chown -R tencentmcp:tencentmcp /app \
  && chmod 1777 /tmp
 
@@ -52,7 +52,8 @@ COPY docker/entrypoint.sh /entrypoint.sh
 
 RUN chown -R tencentmcp:tencentmcp /app /etc/grafana/provisioning /etc/loki 2>/dev/null || true \
  && chmod +x /entrypoint.sh /run.sh \
- && mkdir -p /var/lib/grafana/plugins && chown -R tencentmcp:tencentmcp /var/lib/grafana /var/log/grafana /loki 2>/dev/null || true
+ && mkdir -p /var/lib/grafana/plugins /app/skills/refined /app/skills/unrefined && chown -R tencentmcp:tencentmcp /var/lib/grafana /var/log/grafana /loki /app/skills 2>/dev/null || true \
+ && chmod 775 /app/skills 2>/dev/null || true
 
 ENV TMPDIR=/tmp \
     TENCENT_MCP_HTTP_PORT=8000 \
@@ -62,6 +63,7 @@ ENV TMPDIR=/tmp \
     TENCENT_MCP_LOG_FILE=/app/logs/app.ndjson \
     TENCENT_MCP_METADATA_FILE=/app/config/metadata.md \
     TENCENT_MCP_SKILLS_DIR=/app/config/skills \
+    TENCENT_MCP_KNOWLEDGE_DIR=/app/skills \
     GF_SERVER_HTTP_PORT=5000 \
     GF_PATHS_DATA=/var/lib/grafana \
     GF_PATHS_LOGS=/var/log/grafana \
@@ -70,8 +72,8 @@ ENV TMPDIR=/tmp \
 
 EXPOSE 8000 5000
 STOPSIGNAL SIGTERM
-HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
-  CMD sh -c 'wget -qO- http://127.0.0.1:${TENCENT_MCP_HTTP_PORT:-8000}/healthz | grep -q ok && wget -qO- http://127.0.0.1:5000/api/health | grep -q ok || exit 1'
+HEALTHCHECK --interval=15s --timeout=5s --start-period=60s --retries=5 \
+  CMD sh -c 'wget -qO- http://127.0.0.1:${TENCENT_MCP_HTTP_PORT:-8000}/healthz | grep -q ok && wget -qO- http://127.0.0.1:3100/ready | grep -q ready && wget -qO- http://127.0.0.1:5000/api/health | grep -q ok || exit 1'
 
 ENTRYPOINT ["/sbin/tini", "--"]
 CMD ["/entrypoint.sh"]

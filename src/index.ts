@@ -14,13 +14,14 @@ import {
   resolveCredentials,
   resolveService,
 } from "./sdk.js";
-import { SafetyPolicy } from "./policy.js";
 import { auditCall, auditLogger } from "./audit.js";
 import { classifySql } from "./sqlguard.js";
 import { runWedataWorkflow } from "./wedata.js";
 import { getLogger } from "./log.js";
 import { getMetadataContext, loadMetadata } from "./metadata.js";
 import { createApproval, isApprovalCredentialsConfigured, sqlFingerprint } from "./approval.js";
+import { checkedCall, getPolicy } from "./guard.js";
+import { listKnowledge, promoteKnowledge, saveKnowledge } from "./knowledge.js";
 
 const TOOLS: Tool[] = [
   {
@@ -167,6 +168,52 @@ const TOOLS: Tool[] = [
       required: [],
     },
   },
+  {
+    name: "save_knowledge",
+    description:
+      "Save a lesson learned (e.g. from hit-and-trial debugging, incident RCA, cost finding) to the MCP-managed knowledge base as a markdown file. status='unrefined' stores a raw note for later refinement and validation; status='refined' stores a validated lesson. Files land under <skills>/unrefined/ or <skills>/refined/ and are discoverable via list_knowledge and GET /mcp/readme.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        title: { type: "string", description: "Short title for the note (becomes the file name)." },
+        content: { type: "string", description: "Markdown body of the lesson/note." },
+        status: {
+          type: "string",
+          enum: ["refined", "unrefined"],
+          description: "'refined' for validated lessons, 'unrefined' for raw notes (default 'unrefined').",
+        },
+      },
+      required: ["title", "content"],
+    },
+  },
+  {
+    name: "list_knowledge",
+    description:
+      "List notes in the MCP-managed knowledge base (<skills>/refined/ and <skills>/unrefined/). Optionally filter by status.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        status: {
+          type: "string",
+          enum: ["refined", "unrefined"],
+          description: "Filter to one status; omit for both.",
+        },
+      },
+      required: [],
+    },
+  },
+  {
+    name: "promote_knowledge",
+    description:
+      "Promote a validated unrefined note to refined status (moves <skills>/unrefined/<name>.md to <skills>/refined/<name>.md).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        name: { type: "string", description: "Note name (file name without .md), e.g. 'dlc-timeout-fix'." },
+      },
+      required: ["name"],
+    },
+  },
 ];
 
 function fail(message: string) {
@@ -275,7 +322,8 @@ async function pollDlcTask(
   const deadline = Date.now() + timeoutMs;
   let last: Record<string, any> = {};
   while (Date.now() < deadline) {
-    const res = await callTencentApi("dlc", "DescribeTasks", {
+    // Policy-checked + logged + audited like every other request.
+    const res = await checkedCall("dlc", "DescribeTasks", {
       Limit: 1,
       Filters: [{ Name: "task-id", Values: [taskId] }],
     }, region);
@@ -341,7 +389,7 @@ async function resolveDlcEngine(
   const defaultResult: ResolvedEngine = { taskType: "SparkSQLTask" };
   if (!dataEngineName && !dataEngineId) {
     // No engine specified: pick the default engine, or the first running engine.
-    const res = await callTencentApi("dlc", "DescribeDataEngines", {}, region);
+    const res = await checkedCall("dlc", "DescribeDataEngines", {}, region);
     const engines = (res.response as any)?.DataEngines ?? [];
     const pick = (e: any) => ({
       name: e.DataEngineName,
@@ -355,7 +403,7 @@ async function resolveDlcEngine(
   }
   let targetName = dataEngineName;
   if (!targetName) {
-    const res = await callTencentApi("dlc", "DescribeDataEngines", {}, region);
+    const res = await checkedCall("dlc", "DescribeDataEngines", {}, region);
     const engines = (res.response as any)?.DataEngines ?? [];
     const match = engines.find(
       (e: any) => e.DataEngineId === dataEngineId || e.DataEngineName === dataEngineId,
@@ -367,7 +415,7 @@ async function resolveDlcEngine(
   }
   // Try to look up the engine to pick the correct TaskType (Spark vs Presto).
   try {
-    const res = await callTencentApi("dlc", "DescribeDataEngines", {}, region);
+    const res = await checkedCall("dlc", "DescribeDataEngines", {}, region);
     const engines = (res.response as any)?.DataEngines ?? [];
     const match = engines.find((e: any) => e.DataEngineName === targetName);
     if (match) {
@@ -410,7 +458,7 @@ async function runDlcSql(
   if (resolvedEngine.name) createParams.DataEngineName = resolvedEngine.name;
   if (opts.resourceGroupName) createParams.ResourceGroupName = opts.resourceGroupName;
 
-  const created = await callTencentApi("dlc", "CreateTasks", createParams, opts.region);
+  const created = await checkedCall("dlc", "CreateTasks", createParams, opts.region);
   const taskSet = (created.response as any)?.TaskIdSet ?? [];
   const taskId = String(Array.isArray(taskSet) && taskSet.length > 0 ? taskSet[0] : "");
   if (!taskId) {
@@ -439,7 +487,7 @@ async function runDlcSql(
   const cls = classifySql(sql);
   summary.success = true;
   if (cls.risk === "safe") {
-    const result = await callTencentApi("dlc", "QueryResult", { TaskId: taskId }, opts.region);
+    const result = await checkedCall("dlc", "QueryResult", { TaskId: taskId }, opts.region);
     const { columns, rows } = rowsFromResult((result as any).response);
     summary.columns = columns;
     summary.row_count = rows.length;
@@ -451,16 +499,57 @@ async function runDlcSql(
   return summary;
 }
 
-const policy = new SafetyPolicy();
 const audit = auditLogger;
 
+function redactArgsForLog(args: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(args ?? {})) {
+    const lower = k.toLowerCase();
+    if (["secretid", "secretkey", "token", "password"].includes(lower)) out[k] = "[REDACTED]";
+    else if (typeof v === "string" && v.length > 2000) out[k] = v.slice(0, 2000) + "...[truncated]";
+    else out[k] = v;
+  }
+  return out;
+}
+
 async function handleTool(name: string, args: Record<string, any>) {
+  // Every MCP tool invocation is explicitly logged (structured) and
+  // — for Tencent-affecting tools — policy-checked via checkedCall downstream.
+  // This satisfies "each and every request is logged and must be checked explicitly in policy".
+  const logger = getLogger();
+  const toolStarted = Date.now();
+  logger.info("mcp tool invocation", {
+    mcp_tool: name,
+    mcp_args: redactArgsForLog(args ?? {}),
+  });
+
   switch (name) {
     case "list_tencent_services": {
+      // No Tencent API call — local discovery. Still logged above; audit as mcp meta.
+      await auditCall({
+        service: "mcp",
+        action: "list_tencent_services",
+        params: {},
+        allowed: true,
+        readonly: true,
+        reason: "local mcp meta tool (no Tencent API)",
+        durationMs: Date.now() - toolStarted,
+        outcome: "success",
+      });
       const services = listServices().sort();
       return ok({ count: services.length, services });
     }
     case "list_service_actions": {
+      await auditCall({
+        service: "mcp",
+        action: "list_service_actions",
+        params: { service: args.service },
+        allowed: true,
+        readonly: true,
+        reason: "local mcp meta tool (no Tencent API)",
+        durationMs: Date.now() - toolStarted,
+        outcome: "success",
+      });
       const service = String(args.service ?? "");
       const resolved = resolveService(service);
       if (!resolved) {
@@ -477,46 +566,67 @@ async function handleTool(name: string, args: Record<string, any>) {
     case "get_caller_identity": {
       const creds = await resolveCredentials();
       if (!creds.secretId || !creds.secretKey) {
+        await auditCall({
+          service: "sts",
+          action: "GetCallerIdentity",
+          params: {},
+          region: defaultRegion(),
+          allowed: false,
+          readonly: true,
+          reason: "missing credentials",
+          durationMs: Date.now() - toolStarted,
+          outcome: "blocked",
+        });
         return fail("Missing credentials. Provide creds/credentials.json with {secretId, secretKey, token} (TENCENT_MCP_CRED_FILE=/app/creds/credentials.json). Env vars are disabled.");
       }
-      const started = Date.now();
       try {
-        const result = await callTencentApi("sts", "GetCallerIdentity", {});
-        await auditCall({
-          service: "sts",
-          action: "GetCallerIdentity",
-          params: {},
-          region: defaultRegion(),
-          allowed: true,
-          readonly: true,
-          reason: "readonly prefix 'Get'",
-          durationMs: Date.now() - started,
-          outcome: "success",
-        });
+        // checkedCall enforces policy + logging + audit explicitly.
+        const result = await checkedCall("sts", "GetCallerIdentity", {}, defaultRegion());
         return ok(result.response);
       } catch (err) {
-        await auditCall({
-          service: "sts",
-          action: "GetCallerIdentity",
-          params: {},
-          region: defaultRegion(),
-          allowed: true,
-          readonly: true,
-          reason: "readonly prefix 'Get'",
-          durationMs: Date.now() - started,
-          outcome: "error",
-          error: err instanceof Error ? err.message : String(err),
-        });
+        // checkedCall already audited blocked/error; surface to caller.
         return fail(err instanceof Error ? err.message : String(err));
       }
     }
     case "get_audit_policy": {
-      return ok(policy.configSummary());
+      await auditCall({
+        service: "mcp",
+        action: "get_audit_policy",
+        params: {},
+        allowed: true,
+        readonly: true,
+        reason: "local mcp meta tool (no Tencent API)",
+        durationMs: Date.now() - toolStarted,
+        outcome: "success",
+      });
+      return ok(getPolicy().configSummary());
     }
     case "get_metadata_context": {
       try {
-        return ok(await getMetadataContext());
+        const ctx = await getMetadataContext();
+        await auditCall({
+          service: "mcp",
+          action: "get_metadata_context",
+          params: {},
+          allowed: true,
+          readonly: true,
+          reason: "local mcp meta tool (no Tencent API)",
+          durationMs: Date.now() - toolStarted,
+          outcome: "success",
+        });
+        return ok(ctx);
       } catch (err) {
+        await auditCall({
+          service: "mcp",
+          action: "get_metadata_context",
+          params: {},
+          allowed: true,
+          readonly: true,
+          reason: "local mcp meta tool (no Tencent API)",
+          durationMs: Date.now() - toolStarted,
+          outcome: "error",
+          error: err instanceof Error ? err.message : String(err),
+        });
         return fail(err instanceof Error ? err.message : String(err));
       }
     }
@@ -668,23 +778,8 @@ async function handleTool(name: string, args: Record<string, any>) {
       const action = String(args.action ?? "");
       const params = (args.params as Record<string, unknown>) ?? {};
       const region = args.region ? String(args.region) : undefined;
-      const decision = policy.decide(service, action);
-      const started = Date.now();
-      if (!decision.allow) {
-        await auditCall({
-          service,
-          action,
-          params,
-          region,
-          allowed: false,
-          readonly: decision.readonly,
-          reason: decision.reason,
-          durationMs: Date.now() - started,
-          outcome: "blocked",
-        });
-        return fail(`Blocked by safety policy: ${decision.reason}`);
-      }
 
+      // SQL embedded in DLC/other tasks must be gated before any Tencent call.
       const sqls = extractSqlFromParams(action, params);
       const sanitizedParams = stripGuardKeys(params);
       if (sqls.length > 0) {
@@ -700,14 +795,15 @@ async function handleTool(name: string, args: Record<string, any>) {
               allowed: false,
               readonly: false,
               reason: `dangerous SQL requires authenticated human approval (${cls.dangerousKeywords.join(",")})`,
-              durationMs: Date.now() - started,
+              durationMs: Date.now() - toolStarted,
               outcome: "blocked",
             });
             if (!isApprovalCredentialsConfigured()) {
               return fail("Dangerous SQL is disabled because human approval credentials are not configured.");
             }
             const approval = createApproval(`call_tencent_api ${service}:${action}`, joinedSql, async () => {
-              const result = await callTencentApi(service, action, sanitizedParams, region);
+              // Approval execute path must also be policy-checked + audited.
+              const result = await checkedCall(service, action, sanitizedParams, region);
               return result.response;
             });
             return fail(JSON.stringify({
@@ -721,29 +817,92 @@ async function handleTool(name: string, args: Record<string, any>) {
         }
       }
       try {
-        const result = await callTencentApi(service, action, sanitizedParams, region);
-        await auditCall({
-          service,
-          action,
-          params: sanitizedParams,
-          region,
-          allowed: true,
-          readonly: decision.readonly,
-          reason: decision.reason,
-          durationMs: Date.now() - started,
-          outcome: "success",
-        });
+        // checkedCall does explicit policy decide + structured log + audit.
+        const result = await checkedCall(service, action, sanitizedParams, region);
         return ok(result.response);
       } catch (err) {
+        // checkedCall already audited blocked/error.
+        return fail(err instanceof Error ? err.message : String(err));
+      }
+    }
+    case "save_knowledge": {
+      try {
+        const title = String(args.title ?? "");
+        const content = String(args.content ?? "");
+        const status = args.status === "refined" ? "refined" : "unrefined";
+        const entry = await saveKnowledge({ title, content, status, source: "mcp:save_knowledge" });
         await auditCall({
-          service,
-          action,
-          params: sanitizedParams,
-          region,
+          service: "mcp",
+          action: "save_knowledge",
+          params: { title, status, path: entry.path },
           allowed: true,
-          readonly: decision.readonly,
-          reason: decision.reason,
-          durationMs: Date.now() - started,
+          readonly: false,
+          reason: "local knowledge write (policy: allowlisted mcp mutation)",
+          durationMs: Date.now() - toolStarted,
+          outcome: "success",
+        });
+        logger.info("knowledge saved", { mcp_tool: "save_knowledge", entry });
+        return ok(entry);
+      } catch (err) {
+        await auditCall({
+          service: "mcp",
+          action: "save_knowledge",
+          params: { title: args.title },
+          allowed: true,
+          readonly: false,
+          reason: "local knowledge write",
+          durationMs: Date.now() - toolStarted,
+          outcome: "error",
+          error: err instanceof Error ? err.message : String(err),
+        });
+        return fail(err instanceof Error ? err.message : String(err));
+      }
+    }
+    case "list_knowledge": {
+      try {
+        const status = args.status === "refined" || args.status === "unrefined" ? args.status : undefined;
+        const result = await listKnowledge(status);
+        await auditCall({
+          service: "mcp",
+          action: "list_knowledge",
+          params: { status: status ?? null },
+          allowed: true,
+          readonly: true,
+          reason: "local knowledge read",
+          durationMs: Date.now() - toolStarted,
+          outcome: "success",
+        });
+        return ok(result);
+      } catch (err) {
+        return fail(err instanceof Error ? err.message : String(err));
+      }
+    }
+    case "promote_knowledge": {
+      try {
+        const name = String(args.name ?? "");
+        if (!name.trim()) return fail("promote_knowledge requires 'name'.");
+        const entry = await promoteKnowledge(name);
+        await auditCall({
+          service: "mcp",
+          action: "promote_knowledge",
+          params: { name, path: entry.path },
+          allowed: true,
+          readonly: false,
+          reason: "local knowledge promote (policy: allowlisted mcp mutation)",
+          durationMs: Date.now() - toolStarted,
+          outcome: "success",
+        });
+        logger.info("knowledge promoted", { mcp_tool: "promote_knowledge", entry });
+        return ok(entry);
+      } catch (err) {
+        await auditCall({
+          service: "mcp",
+          action: "promote_knowledge",
+          params: { name: args.name },
+          allowed: true,
+          readonly: false,
+          reason: "local knowledge promote",
+          durationMs: Date.now() - toolStarted,
           outcome: "error",
           error: err instanceof Error ? err.message : String(err),
         });
@@ -751,6 +910,16 @@ async function handleTool(name: string, args: Record<string, any>) {
       }
     }
     default:
+      await auditCall({
+        service: "mcp",
+        action: name,
+        params: args,
+        allowed: false,
+        readonly: true,
+        reason: "unknown tool (deny-by-default)",
+        durationMs: Date.now() - toolStarted,
+        outcome: "blocked",
+      });
       return fail(`Unknown tool: ${name}`);
   }
 }

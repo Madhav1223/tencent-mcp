@@ -15,10 +15,10 @@ name: tencent-mcp-single
 
 services:
   tencent-mcp:
-    image: "${TENCENT_MCP_IMAGE:-tencent-mcp:latest}"
-    build:
-      context: .
-      dockerfile: Dockerfile
+    image: "${TENCENT_MCP_IMAGE:-mppnp/tencent-mcp:latest}"
+    # build:
+    #   context: .
+    #   dockerfile: Dockerfile
     container_name: tencent-mcp
     restart: unless-stopped
     ports:
@@ -32,6 +32,7 @@ services:
       TENCENT_MCP_CRED_FILE: "/app/creds/credentials.json"
       TENCENT_MCP_METADATA_FILE: "/app/config/metadata.md"
       TENCENT_MCP_SKILLS_DIR: "/app/config/skills"
+      TENCENT_MCP_KNOWLEDGE_DIR: "/app/skills"
       TENCENT_MCP_APPROVAL_USER: "${TENCENT_MCP_APPROVAL_USER:-kali}"
       TENCENT_MCP_APPROVAL_PASSWORD: "${TENCENT_MCP_APPROVAL_PASSWORD:-kali}"
       TENCENTCLOUD_REGION: "${TENCENTCLOUD_REGION:-ap-singapore}"
@@ -51,16 +52,18 @@ services:
       - tencent_mcp_data:/var/lib/grafana
       - tencent_mcp_loki:/loki
       - tencent_mcp_logs:/app/logs
+      - tencent_mcp_skills:/app/skills
     tmpfs:
       - /tmp:mode=1777,size=256m
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8000/healthz | grep -q ok && wget -qO- http://127.0.0.1:5000/api/health | grep -q ok || exit 1"]
-      interval: 30s
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8000/healthz | grep -q ok && wget -qO- http://127.0.0.1:3100/ready | grep -q ready && wget -qO- http://127.0.0.1:5000/api/health | grep -q ok || exit 1"]
+      interval: 15s
       timeout: 5s
-      retries: 3
-      start_period: 45s
+      retries: 5
+      start_period: 60s
 
 volumes:
   tencent_mcp_data:
   tencent_mcp_loki:
   tencent_mcp_logs:
+  tencent_mcp_skills:

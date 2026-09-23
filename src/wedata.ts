@@ -1,6 +1,5 @@
-import { callTencentApi } from "./sdk.js";
 import { getLogger } from "./log.js";
-import { auditCall } from "./audit.js";
+import { checkedCall } from "./guard.js";
 
 export interface WedataRunArgs {
   mode: "run" | "monitor";
@@ -70,37 +69,12 @@ async function wedataCall(
   region?: string,
   opts: { readonly?: boolean } = {},
 ): Promise<{ response: unknown }> {
+  // Every Tencent API request MUST go through checkedCall so it is
+  // policy-checked, logged, and audited exactly once. Wedata helpers are
+  // internal callers — they do not do their own audit.
   const readonly = opts.readonly ?? true;
-  const started = Date.now();
-  try {
-    const res = await callTencentApi("wedata", action, params, region);
-    await auditCall({
-      service: "wedata",
-      action,
-      params,
-      region,
-      allowed: true,
-      readonly,
-      reason: readonly ? `readonly prefix '${action}'` : "explicit allowlist mutation",
-      durationMs: Date.now() - started,
-      outcome: "success",
-    });
-    return { response: (res as any).response };
-  } catch (err) {
-    await auditCall({
-      service: "wedata",
-      action,
-      params,
-      region,
-      allowed: true,
-      readonly,
-      reason: readonly ? `readonly prefix '${action}'` : "explicit allowlist mutation",
-      durationMs: Date.now() - started,
-      outcome: "error",
-      error: err instanceof Error ? err.message : String(err),
-    });
-    throw err;
-  }
+  const res = await checkedCall("wedata", action, params, region, { readonlyOverride: readonly });
+  return { response: (res as any).response };
 }
 
 function asString(value: unknown): string | undefined {
