@@ -11,9 +11,18 @@ chown -R 472:472 /var/log/grafana 2>/dev/null || true
 # Knowledge base must be writable by the MCP process (runs as root or tencentmcp).
 # /app/skills is the writable named volume — ensure it survives even if
 # ./skills was baked into image.
+# Fix host-ownership: container runs as root (0) creates files as root:root 644,
+# host user (1000) then cannot edit with vi. Make files host-writable.
+HOST_UID=${PUID:-${HOST_UID:-1000}}
+HOST_GID=${PGID:-${HOST_GID:-1000}}
 mkdir -p /app/skills/refined /app/skills/unrefined 2>/dev/null || true
 chown -R tencentmcp:tencentmcp /app/skills 2>/dev/null || true
 chmod 775 /app/skills 2>/dev/null || true
+# Also ensure host-mapped dirs (if bind-mounted) and named volume are writable by host UID
+chown -R ${HOST_UID}:${HOST_GID} /app/skills /app/logs 2>/dev/null || chown -R tencentmcp:tencentmcp /app/skills /app/logs 2>/dev/null || true
+chmod -R a+rw /app/skills /app/logs 2>/dev/null || true
+find /app/skills /app/logs -type d -exec chmod 775 {} \; 2>/dev/null || true
+find /app/skills /app/logs -type f -exec chmod 664 {} \; 2>/dev/null || true
 chown -R tencentmcp:tencentmcp /app/logs 2>/dev/null || true
 # Loki working dirs must be writable regardless of image user.
 mkdir -p /loki/chunks /loki/rules /loki/compactor 2>/dev/null || true
@@ -78,6 +87,13 @@ trap _term TERM INT
 
 sleep 2
 
-node dist/index.js &
+# Run MCP as tencentmcp (1000) if possible so new files are owned 1000, else root with a+rw fallback above
+if id tencentmcp >/dev/null 2>&1; then
+  su tencentmcp -s /bin/sh -c "node dist/index.js" &
+else
+  node dist/index.js &
+fi
 MCP_PID=$!
+# Background chmod loop so even files created at runtime stay host-writable (every 30s)
+( while kill -0 $MCP_PID 2>/dev/null; do sleep 30; chmod -R a+rw /app/skills /app/logs 2>/dev/null || true; find /app/skills /app/logs -type f -exec chmod 664 {} \; 2>/dev/null || true; done ) &
 wait "$MCP_PID"

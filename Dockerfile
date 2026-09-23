@@ -27,8 +27,9 @@ LABEL org.opencontainers.image.title="Tencent MCP Server (single image)" \
 RUN apk update && apk upgrade --no-cache && rm -rf /var/cache/apk/* \
  && npm install -g npm@11.6.2 \
  && npm cache clean --force \
- && apk add --no-cache bash ca-certificates curl tini wget \
- && addgroup -S tencentmcp && adduser -S tencentmcp -G tencentmcp \
+ && apk add --no-cache bash ca-certificates wget tini shadow \
+ && addgroup -S -g 1000 tencentmcp 2>/dev/null || addgroup -S tencentmcp \
+ && adduser -S -u 1000 -G tencentmcp tencentmcp 2>/dev/null || adduser -S tencentmcp -G tencentmcp \
  && mkdir -p /app/logs /app/config/skills /app/skills/refined /app/skills/unrefined /app/creds /tmp /loki/chunks /loki/rules /loki/compactor /var/lib/grafana /var/log/grafana /var/log/loki /etc/loki \
  && chown -R tencentmcp:tencentmcp /app \
  && chmod 1777 /tmp

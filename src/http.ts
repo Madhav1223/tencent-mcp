@@ -354,6 +354,36 @@ Deny-by-default — only \`Describe/Get/List/Query/Check\` prefixes + explicit a
       return;
     }
 
+    if (path === "/") {
+      const accept = String(req.headers.accept ?? "");
+      const endpoints = [
+        { method: "GET", path: "/", brief: "This index — all available endpoints" },
+        { method: "GET", path: "/healthz", brief: "Health check — ok, version, time (also /health)" },
+        { method: "GET", path: "/healthz?sts=1", brief: "Health + STS caller identity (also ?include=sts)" },
+        { method: "GET", path: "/sts", brief: "STS GetCallerIdentity — verify credentials (also /health/sts, /healthz/sts)" },
+        { method: "GET", path: "/mcp/readme", brief: "Agent readme — tools, policy, skills (also /mcp/readme via basePath)" },
+        { method: "POST", path: basePath, brief: "MCP Streamable HTTP — JSON-RPC with mcp-session-id (also GET/DELETE for SSE)" },
+        { method: "GET", path: "/approvals/:id", brief: "Get pending approval (Basic auth)" },
+        { method: "POST", path: "/approvals/:id", brief: "Approve dangerous SQL with {approve:true} (Basic auth)" },
+      ];
+      if (accept.includes("text/html")) {
+        const html = `<!doctype html><html><head><meta charset="utf-8"><title>Tencent MCP</title></head><body style="font-family:system-ui;padding:24px"><h1>Tencent MCP ${"0.1.1"}</h1><p>Unified Tencent Cloud MCP — <code>http://localhost:${port}${basePath}</code></p><table border="1" cellpadding="6" style="border-collapse:collapse"><tr><th>Method</th><th>Path</th><th>Brief</th></tr>${endpoints.map(e => `<tr><td>${e.method}</td><td><code>${e.path}</code></td><td>${e.brief}</td></tr>`).join("")}</table><p><a href="/mcp/readme">/mcp/readme</a> · <a href="/healthz">/healthz</a> · <a href="/sts">/sts</a></p></body></html>`;
+        res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+        res.end(html);
+        return;
+      }
+      sendJson(res, 200, {
+        ok: true,
+        service: "tencent-mcp",
+        version: "0.1.1",
+        time: new Date().toISOString(),
+        endpoint: `http://localhost:${port}${basePath}`,
+        endpoints,
+        hint: "curl http://localhost:8000/mcp/readme for full readme",
+      });
+      return;
+    }
+
     if (path !== basePath && path !== normalizedBase) {
       res.writeHead(404, { "content-type": "application/json" });
       res.end(JSON.stringify({ error: "not_found", path }));
