@@ -926,7 +926,7 @@ async function handleTool(name: string, args: Record<string, any>) {
 
 export function createMcpServer(): Server {
   const server = new Server(
-    { name: "tencent-mcp", version: "0.1.0" },
+    { name: "tencent-mcp", version: "0.1.1" },
     { capabilities: { tools: {} } },
   );
 

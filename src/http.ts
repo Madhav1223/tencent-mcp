@@ -260,7 +260,7 @@ Deny-by-default — only \`Describe/Get/List/Query/Check\` prefixes + explicit a
       sendJson(res, status, {
         ok: Boolean(sts.ok),
         service: "tencent-mcp",
-        version: "0.1.0",
+        version: "0.1.1",
         time: new Date().toISOString(),
         sts,
       });
@@ -274,7 +274,7 @@ Deny-by-default — only \`Describe/Get/List/Query/Check\` prefixes + explicit a
         sendJson(res, 200, {
           ok: true,
           service: "tencent-mcp",
-          version: "0.1.0",
+          version: "0.1.1",
           time: new Date().toISOString(),
           sts,
         });
@@ -285,7 +285,7 @@ Deny-by-default — only \`Describe/Get/List/Query/Check\` prefixes + explicit a
         JSON.stringify({
           ok: true,
           service: "tencent-mcp",
-          version: "0.1.0",
+          version: "0.1.1",
           time: new Date().toISOString(),
         }),
       );

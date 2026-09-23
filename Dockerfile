@@ -20,7 +20,7 @@ FROM node:20.19.5-alpine3.22
 ENV NODE_ENV=production
 LABEL org.opencontainers.image.title="Tencent MCP Server (single image)" \
   org.opencontainers.image.description="Tencent Cloud MCP (8000) + Grafana (5000) + Loki (3100 internal) — dashboards pre-provisioned, PowerBI-style navigation" \
-  org.opencontainers.image.version="0.1.0" \
+  org.opencontainers.image.version="0.1.1" \
   org.opencontainers.image.licenses="MIT" \
   org.opencontainers.image.base.name="node:20.19.5-alpine3.22"
 
