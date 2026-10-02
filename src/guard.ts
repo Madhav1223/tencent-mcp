@@ -56,7 +56,13 @@ export async function checkedCall(
 
   const readonly = opts.readonlyOverride ?? decision.readonly;
   try {
-    const result = await callTencentApi(service, action, params, region, opts.httpTimeout ? { httpTimeout: opts.httpTimeout } : undefined);
+    const result = await callTencentApi(
+      service,
+      action,
+      params,
+      region,
+      opts.httpTimeout ? { httpTimeout: opts.httpTimeout } : undefined,
+    );
     await auditCall({
       service,
       action,

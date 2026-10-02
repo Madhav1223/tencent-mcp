@@ -16,7 +16,10 @@ export interface ProjectMetadata {
 export interface MetadataDocument {
   defaults?: { region?: string };
   wedata?: ProjectMetadata;
-  dlc?: Pick<ProjectMetadata, "region" | "data_engine_id" | "data_engine_name" | "database" | "catalog" | "resource_group_name">;
+  dlc?: Pick<
+    ProjectMetadata,
+    "region" | "data_engine_id" | "data_engine_name" | "database" | "catalog" | "resource_group_name"
+  >;
   [key: string]: unknown;
 }
 

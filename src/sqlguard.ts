@@ -22,15 +22,7 @@ const SAFE_LEADING_KEYWORDS = new Set([
 // mutate data even when they mention DDL words (e.g. SHOW CREATE TABLE,
 // DESCRIBE tbl, EXPLAIN <anything>). Only SELECT/WITH need the embedded
 // dangerous-keyword scan (WITH can precede DML in some dialects).
-const DISPLAY_ONLY_LEADING_KEYWORDS = new Set([
-  "SHOW",
-  "DESC",
-  "DESCRIBE",
-  "EXPLAIN",
-  "USE",
-  "LIST",
-  "VALUES",
-]);
+const DISPLAY_ONLY_LEADING_KEYWORDS = new Set(["SHOW", "DESC", "DESCRIBE", "EXPLAIN", "USE", "LIST", "VALUES"]);
 
 const DANGEROUS_KEYWORDS = [
   "INSERT",

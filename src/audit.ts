@@ -27,13 +27,13 @@ const SECRET_KEYS = new Set([
   "credential",
 ]);
 
-function redact(value: unknown, key?: string): unknown {
+function redact(value: unknown): unknown {
   if (value === null || value === undefined) return value;
   if (typeof value === "object") {
     if (Array.isArray(value)) return value.map((v) => redact(v));
     const out: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-      out[k] = SECRET_KEYS.has(k.toLowerCase()) ? "[REDACTED]" : redact(v, k);
+      out[k] = SECRET_KEYS.has(k.toLowerCase()) ? "[REDACTED]" : redact(v);
     }
     return out;
   }
@@ -67,7 +67,7 @@ export class AuditLogger {
   }
 
   async record(entry: AuditEntry): Promise<void> {
-    const outcome = entry.allowed ? entry.outcome ?? "success" : "blocked";
+    const outcome = entry.allowed ? (entry.outcome ?? "success") : "blocked";
     const record = {
       "@timestamp": new Date().toISOString(),
       level: outcome === "error" || outcome === "failed" ? "error" : outcome === "blocked" ? "warning" : "info",

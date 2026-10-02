@@ -1,5 +1,7 @@
 # Tencent MCP Server
 
+[![CI](../../actions/workflows/ci.yml/badge.svg)](../../actions/workflows/ci.yml) · [Contributing](.github/CONTRIBUTING.md) · [Security](SECURITY.md) · [Code of Conduct](CODE_OF_CONDUCT.md)
+
 A unified Model Context Protocol (MCP) server for Tencent Cloud, exposing the
 Tencent Cloud SDK as MCP tools. Similar in spirit to the AWS Agent Toolkit MCP
 gateway, but for Tencent Cloud: one server, every service.
@@ -36,9 +38,12 @@ gateway, but for Tencent Cloud: one server, every service.
 
 ## Quick start from Docker Hub
 
+Published image: [mppnp/tencent-mcp on Docker Hub](https://hub.docker.com/r/mppnp/tencent-mcp)
+
 **Prerequisites:** Docker + Compose plugin, Tencent Cloud `SecretId/SecretKey` (STS token optional).
 
 **1. Download**
+
 ```bash
 git clone https://github.com/YOUR_ORG/tencent-mcp.git && cd tencent-mcp
 # or without git — just the compose + config:
@@ -47,6 +52,7 @@ git clone https://github.com/YOUR_ORG/tencent-mcp.git && cd tencent-mcp
 ```
 
 **2. Configure secrets (credentials ONLY via file — never commit real values)**
+
 ```bash
 cp .env.example .env
 # edit .env: TENCENT_MCP_APPROVAL_USER/PASSWORD (for dangerous SQL), GRAFANA_ADMIN_PASSWORD, TENCENTCLOUD_REGION
@@ -56,14 +62,16 @@ cp .env.example .env
 ```
 
 **3. Configure project context (no secrets)**
+
 ```bash
 # edit config/metadata.md — defaults.region, wedata.project_id/workflow_id, dlc.data_engine_name/database
 cat config/metadata.md
 ```
 
 **4. Pull & run (single image, two ports)**
+
 ```bash
-# If using a different Docker Hub namespace, set in .env: TENCENT_MCP_IMAGE=YOUR_DOCKERHUB_USERNAME/tencent-mcp:0.1.0
+# The default image is mppnp/tencent-mcp:latest. Override TENCENT_MCP_IMAGE in .env only when using a different registry or tag.
 docker compose pull   # single image: tencent-mcp (MCP 8000 + Grafana 5000 + Loki internal)
 docker compose up -d
 docker compose ps     # healthy (MCP + Grafana)
@@ -75,19 +83,19 @@ open http://localhost:8000/mcp # MCP endpoint (for opencode.json / claude.json)
 
 ### Publish a release
 
-Replace `YOUR_DOCKERHUB_USERNAME` with the Docker Hub account that owns the
-repository, then publish a versioned tag and `latest`:
+The published Docker Hub image is owned by `mppnp`. To publish a new versioned
+tag and update `latest`:
 
 ```bash
 docker login
-docker build -t YOUR_DOCKERHUB_USERNAME/tencent-mcp:0.1.0 -t YOUR_DOCKERHUB_USERNAME/tencent-mcp:latest .
-docker push YOUR_DOCKERHUB_USERNAME/tencent-mcp:0.1.0
-docker push YOUR_DOCKERHUB_USERNAME/tencent-mcp:latest
+docker build -t mppnp/tencent-mcp:0.2.0 -t mppnp/tencent-mcp:latest .
+docker push mppnp/tencent-mcp:0.2.0
+docker push mppnp/tencent-mcp:latest
 ```
 
-Consumers set `TENCENT_MCP_IMAGE=YOUR_DOCKERHUB_USERNAME/tencent-mcp:latest`
-in `.env` before running Compose. Do not publish a customized image containing
-credentials or private metadata.
+Consumers can use the default `mppnp/tencent-mcp:latest` image or set
+`TENCENT_MCP_IMAGE=mppnp/tencent-mcp:<tag>` in `.env` before running Compose.
+Do not publish a customized image containing credentials or private metadata.
 
 To run the image without Compose (single image, no external Loki/Grafana):
 
@@ -105,11 +113,11 @@ docker run --rm --name tencent-mcp \
 
 This is a **single-image stack** (multi-stage build: `node:build` → `grafana` + `loki` binaries → `node:runtime`):
 
-| Port | Endpoint                          | Purpose                                   |
-|------|-----------------------------------|-------------------------------------------|
-| `8000` | `http://localhost:8000/mcp` + `/mcp/readme` | **MCP + agent briefing**        |
-| `5000` | `http://localhost:5000`           | Grafana (dashboards baked in)             |
-| *(internal 3100)* | `http://localhost:3100`  | Loki (inside same container, not exposed) |
+| Port              | Endpoint                                    | Purpose                                   |
+| ----------------- | ------------------------------------------- | ----------------------------------------- |
+| `8000`            | `http://localhost:8000/mcp` + `/mcp/readme` | **MCP + agent briefing**                  |
+| `5000`            | `http://localhost:5000`                     | Grafana (dashboards baked in)             |
+| _(internal 3100)_ | `http://localhost:3100`                     | Loki (inside same container, not exposed) |
 
 Logs are persisted to the named docker volumes `tencent_mcp_logs` (`/app/logs`),
 `tencent_mcp_loki` (`/loki`) and `tencent_mcp_data` (`/var/lib/grafana`):
@@ -181,7 +189,7 @@ returns the agent briefing (see "Agent Readme & Cold Start" below).
    {job="tencent-mcp"} | json | level="error"
    {job="tencent-mcp-audit", outcome="blocked"} | json | line_format "{{.source.decision_reason}}"
    ```
-    All audit records are also on volume `tencent_mcp_logs` (`/app/logs/audit.ndjson` + `app.ndjson`) as Loki source-of-truth fallback: `docker volume inspect tencent_mcp_logs` or `docker compose exec tencent-mcp cat /app/logs/audit.ndjson`.
+   All audit records are also on volume `tencent_mcp_logs` (`/app/logs/audit.ndjson` + `app.ndjson`) as Loki source-of-truth fallback: `docker volume inspect tencent_mcp_logs` or `docker compose exec tencent-mcp cat /app/logs/audit.ndjson`.
 
 ### ELK alternative
 
@@ -268,10 +276,10 @@ Write credentials to `creds/credentials.json` (mounted `ro` at `/app/creds/crede
 }
 ```
 
-* Overwrite atomically on rotation — **no `docker compose restart`** needed.
-* Verify with `get_caller_identity` — reflects the new token immediately.
-* `chmod 600 creds/credentials.json`; file is `.gitignored`/`.dockerignore`'d.
-* On missing/invalid file the server returns `Missing Tencent Cloud credentials. Provide creds/credentials.json ...`.
+- Overwrite atomically on rotation — **no `docker compose restart`** needed.
+- Verify with `get_caller_identity` — reflects the new token immediately.
+- `chmod 600 creds/credentials.json`; file is `.gitignored`/`.dockerignore`'d.
+- On missing/invalid file the server returns `Missing Tencent Cloud credentials. Provide creds/credentials.json ...`.
 
 See `creds/README.md`. No other auth method is supported.
 
@@ -424,6 +432,7 @@ export TENCENT_MCP_AUDIT_FILE="/var/log/tencent-mcp/audit.ndjson"
 ```
 
 Loki (embedded in single image, also used by `docker-compose.yml`):
+
 ```bash
 export TENCENT_MCP_LOKI_ENDPOINT="http://localhost:3100"  # single image internal
 # legacy multi: export TENCENT_MCP_LOKI_ENDPOINT="http://loki:3100"
@@ -450,22 +459,22 @@ export TENCENT_MCP_LOGSTASH_PORT="5000"
 
 ## Environment variables
 
-| Variable                                | Default            | Purpose                                  |
-|-----------------------------------------|--------------------|------------------------------------------|
-| `TENCENT_MCP_CRED_FILE`                 | `/app/creds/credentials.json` | **ONLY** credential file (env creds disabled) |
-| `TENCENTCLOUD_REGION`                   | `ap-singapore`     | Default region (all Tencent APIs incl. DLC/WeData) |
-| `TENCENT_MCP_HTTP_PORT`                 | unset → stdio      | If set (or `MCP_TRANSPORT=http`), run HTTP|
-| `TENCENT_MCP_HTTP_HOST`                 | `0.0.0.0`          | HTTP bind host                           |
-| `TENCENT_MCP_HTTP_PATH`                 | `/mcp`             | MCP endpoint path                        |
-| `TENCENT_MCP_SESSION_IDLE_TIMEOUT_MS`   | `1800000`          | Idle session cleanup                     |
-| `TENCENT_MCP_AUDIT_FILE`                | -                  | JSONL audit file                         |
-| `TENCENT_MCP_LOG_FILE`                  | -                  | JSONL app log file                       |
-| `TENCENT_MCP_SKILLS_DIR`                | `/app/config/skills` | Skills folder (merged with `skills/`)  |
-| `TENCENT_MCP_LOKI_ENDPOINT` / `_TENANT` | -                  | Loki push endpoint (`http://localhost:3100` internal) |
-| `GF_SERVER_HTTP_PORT`                   | `5000`             | Grafana port (single image)              |
-| `TENCENT_MCP_ES_ENDPOINT` / `_INDEX` / `_API_KEY` / `_USER` / `_PASSWORD` | - | Elasticsearch sink        |
-| `TENCENT_MCP_LOGSTASH_HOST` / `_PORT`   | -                  | Logstash TCP sink                        |
-| `TENCENT_MCP_READONLY_PREFIXES` / `_DENY_PREFIXES` / `_ALLOW_MUTATIONS` | defaults | Safety policy overrides (see `docs/POLICY_AND_PERMISSIONS.md`) |
+| Variable                                                                  | Default                       | Purpose                                                        |
+| ------------------------------------------------------------------------- | ----------------------------- | -------------------------------------------------------------- |
+| `TENCENT_MCP_CRED_FILE`                                                   | `/app/creds/credentials.json` | **ONLY** credential file (env creds disabled)                  |
+| `TENCENTCLOUD_REGION`                                                     | `ap-singapore`                | Default region (all Tencent APIs incl. DLC/WeData)             |
+| `TENCENT_MCP_HTTP_PORT`                                                   | unset → stdio                 | If set (or `MCP_TRANSPORT=http`), run HTTP                     |
+| `TENCENT_MCP_HTTP_HOST`                                                   | `0.0.0.0`                     | HTTP bind host                                                 |
+| `TENCENT_MCP_HTTP_PATH`                                                   | `/mcp`                        | MCP endpoint path                                              |
+| `TENCENT_MCP_SESSION_IDLE_TIMEOUT_MS`                                     | `1800000`                     | Idle session cleanup                                           |
+| `TENCENT_MCP_AUDIT_FILE`                                                  | -                             | JSONL audit file                                               |
+| `TENCENT_MCP_LOG_FILE`                                                    | -                             | JSONL app log file                                             |
+| `TENCENT_MCP_SKILLS_DIR`                                                  | `/app/config/skills`          | Skills folder (merged with `skills/`)                          |
+| `TENCENT_MCP_LOKI_ENDPOINT` / `_TENANT`                                   | -                             | Loki push endpoint (`http://localhost:3100` internal)          |
+| `GF_SERVER_HTTP_PORT`                                                     | `5000`                        | Grafana port (single image)                                    |
+| `TENCENT_MCP_ES_ENDPOINT` / `_INDEX` / `_API_KEY` / `_USER` / `_PASSWORD` | -                             | Elasticsearch sink                                             |
+| `TENCENT_MCP_LOGSTASH_HOST` / `_PORT`                                     | -                             | Logstash TCP sink                                              |
+| `TENCENT_MCP_READONLY_PREFIXES` / `_DENY_PREFIXES` / `_ALLOW_MUTATIONS`   | defaults                      | Safety policy overrides (see `docs/POLICY_AND_PERMISSIONS.md`) |
 
 ## Requirements
 

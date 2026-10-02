@@ -3,6 +3,7 @@ dist/
 *.log
 *.ndjson
 logs/
+coverage/
 .env
 .env.*
 !.env.example

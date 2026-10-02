@@ -16,6 +16,18 @@ chown -R 472:472 /var/log/grafana 2>/dev/null || true
 HOST_UID=${PUID:-${HOST_UID:-1000}}
 HOST_GID=${PGID:-${HOST_GID:-1000}}
 mkdir -p /app/skills/refined /app/skills/unrefined 2>/dev/null || true
+# Seed baked skills into the named volume (missing entries only, recursive): the
+# volume shadows /app/skills baked into the image, so without this new image
+# versions would never surface and fresh volumes would stay empty. Never
+# overwrites — user edits and save_knowledge notes always win.
+if [ -d /app/skills-baked ]; then
+  ( cd /app/skills-baked && find . -mindepth 1 -print | while IFS= read -r f; do
+    rel=${f#./}; src="/app/skills-baked/$rel"; dst="/app/skills/$rel"
+    if [ -d "$src" ]; then mkdir -p "$dst" 2>/dev/null || true
+    elif [ ! -e "$dst" ]; then cp "$src" "$dst" 2>/dev/null && echo "[entrypoint] seeded skill: $rel" >&2 || true
+    fi
+  done ) || true
+fi
 chown -R tencentmcp:tencentmcp /app/skills 2>/dev/null || true
 chmod 775 /app/skills 2>/dev/null || true
 # Also ensure host-mapped dirs (if bind-mounted) and named volume are writable by host UID

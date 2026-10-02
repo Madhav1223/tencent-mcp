@@ -18,7 +18,7 @@ FROM node:24.21.0-alpine3.24
 ENV NODE_ENV=production
 LABEL org.opencontainers.image.title="Tencent MCP Server (single image)" \
   org.opencontainers.image.description="Tencent Cloud MCP (8000) + Grafana (5000) + Loki (3100 internal) — dashboards pre-provisioned, PowerBI-style navigation" \
-  org.opencontainers.image.version="0.1.1" \
+  org.opencontainers.image.version="0.2.0" \
   org.opencontainers.image.licenses="MIT" \
   org.opencontainers.image.base.name="node:24.21.0-alpine3.24"
 
@@ -43,6 +43,10 @@ RUN npm ci --omit=dev && npm cache clean --force \
 COPY --from=build /app/dist ./dist
 COPY config ./config
 COPY skills ./skills
+# Pristine copy of baked skills: /app/skills is a named volume at runtime and
+# shadows the baked files, so the entrypoint seeds missing entries from here
+# on every start (new image versions flow in, user edits are never overwritten).
+COPY skills ./skills-baked
 COPY docker/grafana/provisioning /etc/grafana/provisioning
 COPY docker/loki/loki-config.yaml /etc/loki/loki-config.yaml
 COPY docker/entrypoint.sh /entrypoint.sh

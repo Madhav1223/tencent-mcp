@@ -134,18 +134,11 @@ let CRED_FILE_META: { path: string; mtimeMs: number; creds: TencentCredentials }
 const PROJECT_ROOT = path.resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 function defaultCredFileCandidates(): string[] {
-  return [
-    path.join(PROJECT_ROOT, "creds", "credentials.json"),
-    path.join(PROJECT_ROOT, "creds", "credential.json"),
-  ];
+  return [path.join(PROJECT_ROOT, "creds", "credentials.json"), path.join(PROJECT_ROOT, "creds", "credential.json")];
 }
 
 export function resolvedCredFile(): string {
-  return (
-    process.env.TENCENT_MCP_CRED_FILE ||
-    defaultCredFileCandidates().find((p) => fileExistsSync(p)) ||
-    ""
-  );
+  return process.env.TENCENT_MCP_CRED_FILE || defaultCredFileCandidates().find((p) => fileExistsSync(p)) || "";
 }
 
 function fileExistsSync(p: string): boolean {
@@ -315,7 +308,9 @@ async function performCall(
   });
   if (typeof client[action] !== "function") {
     const available = resolved.actions.join(", ");
-    throw new Error(`Unknown action '${action}' for service '${service}' (${resolved.version}). Available actions: ${available}`);
+    throw new Error(
+      `Unknown action '${action}' for service '${service}' (${resolved.version}). Available actions: ${available}`,
+    );
   }
   const response = await client[action](params ?? {});
   return { service, version: resolved.version, action, response };

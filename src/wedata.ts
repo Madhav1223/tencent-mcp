@@ -100,10 +100,7 @@ export async function resolveProjectId(
   }
   if (projectName) {
     const match = items.find(
-      (p) =>
-        p.ProjectName === projectName ||
-        p.DisplayName === projectName ||
-        p.ProjectId === projectName,
+      (p) => p.ProjectName === projectName || p.DisplayName === projectName || p.ProjectId === projectName,
     );
     if (match?.ProjectId) return String(match.ProjectId);
     throw new Error(
@@ -122,12 +119,7 @@ export async function triggerWorkflowRun(
 ): Promise<string> {
   const params: Record<string, unknown> = { ProjectId: projectId, WorkflowId: workflowId };
   if (taskIds && taskIds.length > 0) params.TaskIds = taskIds;
-  const res = await wedataCall(
-    "CreateTriggerWorkflowRun",
-    params,
-    region,
-    { readonly: false },
-  );
+  const res = await wedataCall("CreateTriggerWorkflowRun", params, region, { readonly: false });
   const data = responseData(res);
   const executionId = data?.WorkflowExecutionId ?? data?.Data?.WorkflowExecutionId;
   if (!executionId) {
@@ -138,11 +130,7 @@ export async function triggerWorkflowRun(
   return String(executionId);
 }
 
-export async function getWorkflowRun(
-  projectId: string,
-  executionId: string,
-  region?: string,
-): Promise<any> {
+export async function getWorkflowRun(projectId: string, executionId: string, region?: string): Promise<any> {
   const res = await wedataCall(
     "ListTriggerWorkflowRuns",
     {
@@ -158,11 +146,7 @@ export async function getWorkflowRun(
   return match ?? items[0] ?? null;
 }
 
-export async function listTaskRuns(
-  projectId: string,
-  workflowExecutionId: string,
-  region?: string,
-): Promise<any[]> {
+export async function listTaskRuns(projectId: string, workflowExecutionId: string, region?: string): Promise<any[]> {
   const res = await wedataCall(
     "ListTriggerTaskRuns",
     {
@@ -187,12 +171,7 @@ export function toTaskBrief(item: any): TaskRunBrief {
   };
 }
 
-export async function fetchTaskLogTail(
-  projectId: string,
-  task: any,
-  region?: string,
-  maxLines = 120,
-): Promise<string> {
+export async function fetchTaskLogTail(projectId: string, task: any, region?: string, maxLines = 120): Promise<string> {
   const instanceKey = asString(task.InstanceKey ?? task.ExecutionId ?? task.InstanceId ?? task.TaskId);
   if (!instanceKey) return "";
   try {
@@ -202,8 +181,7 @@ export async function fetchTaskLogTail(
       region,
     );
     const data = responseData(res);
-    const logInfo: string =
-      asString(data?.LogInfo) ?? asString(data?.Data?.LogInfo) ?? asString(data?.Logs) ?? "";
+    const logInfo: string = asString(data?.LogInfo) ?? asString(data?.Data?.LogInfo) ?? asString(data?.Logs) ?? "";
     if (!logInfo) return "";
     const lines = logInfo.split(/\r?\n/).filter((l) => l.trim() !== "");
     return lines.slice(-maxLines).join("\n");
@@ -266,8 +244,7 @@ const RCA_RULES: RcaRule[] = [
       /failed\s+to\s+parse/i,
       /cannot\s+parse/i,
     ],
-    probableCause: (found) =>
-      `The submitted SQL (or the task script) failed to parse/compile. Evidence: "${found}".`,
+    probableCause: (found) => `The submitted SQL (or the task script) failed to parse/compile. Evidence: "${found}".`,
     actions: [
       "Review the SQL of the failed task in WeData; fix syntax errors around the reported line/column.",
       "Pre-validate the script with a dry run / SELECT LIMIT query before scheduling.",
@@ -398,13 +375,7 @@ const RCA_RULES: RcaRule[] = [
   {
     category: "job_timeout_or_cancel",
     confidence: "medium",
-    patterns: [
-      /timed?\s+out/i,
-      /timeout/i,
-      /cancelled|killed|aborted/i,
-      /quit\s+with\s+code/i,
-      /被取消|超时|已取消/i,
-    ],
+    patterns: [/timed?\s+out/i, /timeout/i, /cancelled|killed|aborted/i, /quit\s+with\s+code/i, /被取消|超时|已取消/i],
     probableCause: (found) =>
       `The run did not complete in the allowed time and was cancelled/timed-out. Evidence: "${found}".`,
     actions: [
@@ -425,16 +396,11 @@ export interface RcaInput {
 }
 
 export function explainRca(input: RcaInput): RcaResult {
-  const haystack = [
-    ...input.errorCodes.filter(Boolean),
-    ...input.errorMessages.filter(Boolean),
-    input.logText,
-  ].join("\n");
+  const haystack = [...input.errorCodes.filter(Boolean), ...input.errorMessages.filter(Boolean), input.logText].join(
+    "\n",
+  );
 
-  const rawErrors = [
-    ...input.errorCodes.filter(Boolean),
-    ...input.errorMessages.filter(Boolean),
-  ];
+  const rawErrors = [...input.errorCodes.filter(Boolean), ...input.errorMessages.filter(Boolean)];
 
   const matches: { rule: RcaRule; found: string }[] = [];
   for (const rule of compileRules()) {
@@ -529,7 +495,17 @@ export async function runWedataWorkflow(args: WedataRunArgs): Promise<WedataRunR
     run = await getWorkflowRun(projectId, workflowExecutionId, region);
     if (!run || !run.ExecutionState) {
       if (Date.now() >= deadline) {
-        return outcomeFromRun(run, args.mode, projectId, workflowId, workflowExecutionId, "timed_out", maxLogLines, explain, region);
+        return outcomeFromRun(
+          run,
+          args.mode,
+          projectId,
+          workflowId,
+          workflowExecutionId,
+          "timed_out",
+          maxLogLines,
+          explain,
+          region,
+        );
       }
       await sleep(pollIntervalMs);
       continue;
@@ -537,7 +513,17 @@ export async function runWedataWorkflow(args: WedataRunArgs): Promise<WedataRunR
     const state = String(run.ExecutionState).toUpperCase();
     if (TERMINAL.has(state)) break;
     if (Date.now() >= deadline) {
-      return outcomeFromRun(run, args.mode, projectId, workflowId, workflowExecutionId, "timed_out", maxLogLines, explain, region);
+      return outcomeFromRun(
+        run,
+        args.mode,
+        projectId,
+        workflowId,
+        workflowExecutionId,
+        "timed_out",
+        maxLogLines,
+        explain,
+        region,
+      );
     }
     await sleep(pollIntervalMs);
   }
@@ -561,7 +547,17 @@ export async function runWedataWorkflow(args: WedataRunArgs): Promise<WedataRunR
     };
   }
 
-  return outcomeFromRun(run, args.mode, projectId, workflowId, workflowExecutionId, "failed", maxLogLines, explain, region);
+  return outcomeFromRun(
+    run,
+    args.mode,
+    projectId,
+    workflowId,
+    workflowExecutionId,
+    "failed",
+    maxLogLines,
+    explain,
+    region,
+  );
 }
 
 function toNumber(value: unknown): number | undefined {
@@ -590,11 +586,9 @@ async function outcomeFromRun(
   const source = failedTasks.length > 0 ? failedTasks : tasks;
 
   const errorCodes = source.map((t) => asString(t.ErrorCodeStr ?? t.ErrorCode) ?? "").filter(Boolean);
-  const errorMessages = [
-    asString(run.ErrorMessage),
-    asString(run.ErrorDescription),
-    asString(run.ErrorCodeStr),
-  ].filter(Boolean) as string[];
+  const errorMessages = [asString(run.ErrorMessage), asString(run.ErrorDescription), asString(run.ErrorCodeStr)].filter(
+    Boolean,
+  ) as string[];
 
   let logExcerpt = "";
   if (source.length > 0) {
@@ -625,8 +619,9 @@ async function outcomeFromRun(
     failed_tasks: failedTasks.map(toTaskBrief),
     log_excerpt: logExcerpt.slice(0, 20000),
     rca,
-    message: status === "failed"
-      ? `WeData workflow ${workflowExecutionId} FAILED. ${errorCodes.length} failed task(s).`
-      : `Timed out while waiting for WeData workflow ${workflowExecutionId}; check the run in the WeData console.`,
+    message:
+      status === "failed"
+        ? `WeData workflow ${workflowExecutionId} FAILED. ${errorCodes.length} failed task(s).`
+        : `Timed out while waiting for WeData workflow ${workflowExecutionId}; check the run in the WeData console.`,
   };
 }

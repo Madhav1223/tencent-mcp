@@ -12,11 +12,7 @@ export interface ApprovalRequest {
 const TTL_MS = 5 * 60 * 1000;
 const requests = new Map<string, ApprovalRequest>();
 
-export function createApproval(
-  operation: string,
-  sql: string,
-  execute: () => Promise<unknown>,
-): ApprovalRequest {
+export function createApproval(operation: string, sql: string, execute: () => Promise<unknown>): ApprovalRequest {
   const now = Date.now();
   const request: ApprovalRequest = {
     id: randomUUID(),

@@ -1,19 +1,8 @@
 #!/usr/bin/env node
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import {
-  CallToolRequestSchema,
-  ListToolsRequestSchema,
-  Tool,
-} from "@modelcontextprotocol/sdk/types.js";
-import {
-  callTencentApi,
-  defaultRegion,
-  listServices,
-  listVersions,
-  resolveCredentials,
-  resolveService,
-} from "./sdk.js";
+import { CallToolRequestSchema, ListToolsRequestSchema, Tool } from "@modelcontextprotocol/sdk/types.js";
+import { defaultRegion, listServices, listVersions, resolveCredentials, resolveService } from "./sdk.js";
 import { auditCall, auditLogger } from "./audit.js";
 import { classifySql } from "./sqlguard.js";
 import { runWedataWorkflow } from "./wedata.js";
@@ -61,7 +50,8 @@ const TOOLS: Tool[] = [
         },
         action: {
           type: "string",
-          description: "API action name, e.g. 'DescribeBuckets', 'DescribeInstances'. Use list_service_actions to discover.",
+          description:
+            "API action name, e.g. 'DescribeBuckets', 'DescribeInstances'. Use list_service_actions to discover.",
         },
         params: {
           type: "object",
@@ -83,11 +73,20 @@ const TOOLS: Tool[] = [
       type: "object",
       properties: {
         sql: { type: "string", description: "SQL statement(s) to run, e.g. 'SELECT * FROM my_table LIMIT 10'." },
-        data_engine_name: { type: "string", description: "DLC data engine name (optional; if omitted the account default engine is used)." },
-        data_engine_id: { type: "string", description: "DLC data engine id, e.g. 'DataEngine-1dze2hdj' (optional; preferred over name if both set)." },
+        data_engine_name: {
+          type: "string",
+          description: "DLC data engine name (optional; if omitted the account default engine is used).",
+        },
+        data_engine_id: {
+          type: "string",
+          description: "DLC data engine id, e.g. 'DataEngine-1dze2hdj' (optional; preferred over name if both set).",
+        },
         database: { type: "string", description: "Database name to run the SQL against (optional)." },
         catalog: { type: "string", description: "Data source / catalog name (default 'DataLakeCatalog')." },
-        resource_group_name: { type: "string", description: "DLC resource group name for the engine (optional; defaults to engine default)." },
+        resource_group_name: {
+          type: "string",
+          description: "DLC resource group name for the engine (optional; defaults to engine default).",
+        },
         max_rows: {
           type: "number",
           description: "Maximum result rows to return for read queries (default 1000).",
@@ -123,11 +122,13 @@ const TOOLS: Tool[] = [
         mode: {
           type: "string",
           enum: ["run", "monitor"],
-          description: "'run' triggers a new workflow run (default). 'monitor' checks an existing run using workflow_execution_id.",
+          description:
+            "'run' triggers a new workflow run (default). 'monitor' checks an existing run using workflow_execution_id.",
         },
         project_id: {
           type: "string",
-          description: "WeData Project ID (required if project_name is not given; auto-resolves the first project otherwise).",
+          description:
+            "WeData Project ID (required if project_name is not given; auto-resolves the first project otherwise).",
         },
         project_name: {
           type: "string",
@@ -146,7 +147,8 @@ const TOOLS: Tool[] = [
         region: { type: "string", description: `Tencent Cloud region (default: ${defaultRegion()}).` },
         wait: {
           type: "boolean",
-          description: "Wait until the run reaches a terminal state (default true). If false, submit and return immediately.",
+          description:
+            "Wait until the run reaches a terminal state (default true). If false, submit and return immediately.",
         },
         timeout_ms: {
           type: "number",
@@ -241,12 +243,7 @@ function metadataValue(value: unknown): string | undefined {
   return value;
 }
 
-const DLC_SQL_ACTIONS = new Set([
-  "CreateTask",
-  "CreateTaskSync",
-  "CreateTasks",
-  "CreateSparkSessionBatchSQL",
-]);
+const DLC_SQL_ACTIONS = new Set(["CreateTask", "CreateTaskSync", "CreateTasks", "CreateSparkSessionBatchSQL"]);
 
 // Extract raw SQL text from the common DLC task-submission param shapes. The
 // SDK expects the SQL to be base64-encoded, so decode it for classification.
@@ -323,10 +320,15 @@ async function pollDlcTask(
   let last: Record<string, any> = {};
   while (Date.now() < deadline) {
     // Policy-checked + logged + audited like every other request.
-    const res = await checkedCall("dlc", "DescribeTasks", {
-      Limit: 1,
-      Filters: [{ Name: "task-id", Values: [taskId] }],
-    }, region);
+    const res = await checkedCall(
+      "dlc",
+      "DescribeTasks",
+      {
+        Limit: 1,
+        Filters: [{ Name: "task-id", Values: [taskId] }],
+      },
+      region,
+    );
     const list = (res.response as any)?.TaskList ?? [];
     if (list.length === 0) {
       await sleep(2000);
@@ -354,7 +356,7 @@ function rowsFromResult(resultRaw: unknown): { columns: string[]; rows: unknown[
   if (typeof rs?.ResultSet === "string" && rs.ResultSet.trim() !== "") {
     try {
       const parsed = JSON.parse(rs.ResultSet);
-      const arr = Array.isArray(parsed) ? parsed : parsed.rows ?? parsed.data ?? [];
+      const arr = Array.isArray(parsed) ? parsed : (parsed.rows ?? parsed.data ?? []);
       if (Array.isArray(arr)) {
         for (const row of arr) {
           if (Array.isArray(row)) rows.push(row);
@@ -401,13 +403,11 @@ async function resolveDlcEngine(
     if (running) return pick(running);
     return defaultResult;
   }
-  let targetName = dataEngineName;
+  const targetName = dataEngineName;
   if (!targetName) {
     const res = await checkedCall("dlc", "DescribeDataEngines", {}, region);
     const engines = (res.response as any)?.DataEngines ?? [];
-    const match = engines.find(
-      (e: any) => e.DataEngineId === dataEngineId || e.DataEngineName === dataEngineId,
-    );
+    const match = engines.find((e: any) => e.DataEngineId === dataEngineId || e.DataEngineName === dataEngineId);
     if (match) {
       return { name: match.DataEngineName, taskType: engineTaskType(match.EngineTypeDetail, match.EngineType) };
     }
@@ -440,11 +440,7 @@ async function runDlcSql(
     region?: string;
   },
 ) {
-  const resolvedEngine = await resolveDlcEngine(
-    opts.dataEngineId,
-    opts.dataEngineName,
-    opts.region,
-  );
+  const resolvedEngine = await resolveDlcEngine(opts.dataEngineId, opts.dataEngineName, opts.region);
 
   const createParams: Record<string, unknown> = {
     DatabaseName: opts.database ?? "",
@@ -577,7 +573,9 @@ async function handleTool(name: string, args: Record<string, any>) {
           durationMs: Date.now() - toolStarted,
           outcome: "blocked",
         });
-        return fail("Missing credentials. Provide creds/credentials.json with {secretId, secretKey, token} (TENCENT_MCP_CRED_FILE=/app/creds/credentials.json). Env vars are disabled.");
+        return fail(
+          "Missing credentials. Provide creds/credentials.json with {secretId, secretKey, token} (TENCENT_MCP_CRED_FILE=/app/creds/credentials.json). Env vars are disabled.",
+        );
       }
       try {
         // checkedCall enforces policy + logging + audit explicitly.
@@ -638,7 +636,9 @@ async function handleTool(name: string, args: Record<string, any>) {
         return fail("run_dlc_sql requires a non-empty 'sql' parameter.");
       }
       const cls = classifySql(sql);
-      const region = args.region ? String(args.region) : metadataValue(dlc.region) ?? metadataValue(metadata.defaults?.region) ?? defaultRegion();
+      const region = args.region
+        ? String(args.region)
+        : (metadataValue(dlc.region) ?? metadataValue(metadata.defaults?.region) ?? defaultRegion());
       const maxRows = Number(args.max_rows ?? 1000);
       const timeoutMs = Number(args.timeout_ms ?? 600000);
 
@@ -656,23 +656,34 @@ async function handleTool(name: string, args: Record<string, any>) {
           durationMs: Date.now() - started,
           outcome: "blocked",
         });
-        const approval = createApproval("run_dlc_sql", sql, () => runDlcSql(sql, {
-          dataEngineName: args.data_engine_name ? String(args.data_engine_name) : metadataValue(dlc.data_engine_name),
-          dataEngineId: args.data_engine_id ? String(args.data_engine_id) : metadataValue(dlc.data_engine_id),
-          database: args.database ? String(args.database) : metadataValue(dlc.database),
-          catalog: args.catalog ? String(args.catalog) : metadataValue(dlc.catalog),
-          resourceGroupName: args.resource_group_name ? String(args.resource_group_name) : metadataValue(dlc.resource_group_name),
-          maxRows,
-          timeoutMs,
-          region,
-        }));
-        return fail(JSON.stringify({
-          status: "human_approval_required",
-          approval_id: approval.id,
-          approval_url: `/approvals/${approval.id}`,
-          sql_sha256: sqlFingerprint(sql),
-          message: "A human must review and approve this exact SQL through the authenticated approval endpoint before it can execute.",
-        }, null, 2));
+        const approval = createApproval("run_dlc_sql", sql, () =>
+          runDlcSql(sql, {
+            dataEngineName: args.data_engine_name ? String(args.data_engine_name) : metadataValue(dlc.data_engine_name),
+            dataEngineId: args.data_engine_id ? String(args.data_engine_id) : metadataValue(dlc.data_engine_id),
+            database: args.database ? String(args.database) : metadataValue(dlc.database),
+            catalog: args.catalog ? String(args.catalog) : metadataValue(dlc.catalog),
+            resourceGroupName: args.resource_group_name
+              ? String(args.resource_group_name)
+              : metadataValue(dlc.resource_group_name),
+            maxRows,
+            timeoutMs,
+            region,
+          }),
+        );
+        return fail(
+          JSON.stringify(
+            {
+              status: "human_approval_required",
+              approval_id: approval.id,
+              approval_url: `/approvals/${approval.id}`,
+              sql_sha256: sqlFingerprint(sql),
+              message:
+                "A human must review and approve this exact SQL through the authenticated approval endpoint before it can execute.",
+            },
+            null,
+            2,
+          ),
+        );
       }
       try {
         const summary = await runDlcSql(sql, {
@@ -680,7 +691,9 @@ async function handleTool(name: string, args: Record<string, any>) {
           dataEngineId: args.data_engine_id ? String(args.data_engine_id) : metadataValue(dlc.data_engine_id),
           database: args.database ? String(args.database) : metadataValue(dlc.database),
           catalog: args.catalog ? String(args.catalog) : metadataValue(dlc.catalog),
-          resourceGroupName: args.resource_group_name ? String(args.resource_group_name) : metadataValue(dlc.resource_group_name),
+          resourceGroupName: args.resource_group_name
+            ? String(args.resource_group_name)
+            : metadataValue(dlc.resource_group_name),
           maxRows,
           timeoutMs,
           region,
@@ -724,9 +737,13 @@ async function handleTool(name: string, args: Record<string, any>) {
         return fail("run_wedata_workflow in monitor mode requires workflow_execution_id.");
       }
       if (mode === "run" && !workflowId) {
-        return fail("run_wedata_workflow in run mode requires workflow_id (or use mode=monitor with workflow_execution_id).");
+        return fail(
+          "run_wedata_workflow in run mode requires workflow_id (or use mode=monitor with workflow_execution_id).",
+        );
       }
-      const region = args.region ? String(args.region) : metadataValue(wedata.region) ?? metadataValue(metadata.defaults?.region) ?? defaultRegion();
+      const region = args.region
+        ? String(args.region)
+        : (metadataValue(wedata.region) ?? metadataValue(metadata.defaults?.region) ?? defaultRegion());
       const started = Date.now();
       try {
         const result = await runWedataWorkflow({
@@ -806,13 +823,20 @@ async function handleTool(name: string, args: Record<string, any>) {
               const result = await checkedCall(service, action, sanitizedParams, region);
               return result.response;
             });
-            return fail(JSON.stringify({
-              status: "human_approval_required",
-              approval_id: approval.id,
-              approval_url: `/approvals/${approval.id}`,
-              sql_sha256: sqlFingerprint(joinedSql),
-              message: "A human must review and approve this exact SQL through the authenticated approval endpoint before it can execute.",
-            }, null, 2));
+            return fail(
+              JSON.stringify(
+                {
+                  status: "human_approval_required",
+                  approval_id: approval.id,
+                  approval_url: `/approvals/${approval.id}`,
+                  sql_sha256: sqlFingerprint(joinedSql),
+                  message:
+                    "A human must review and approve this exact SQL through the authenticated approval endpoint before it can execute.",
+                },
+                null,
+                2,
+              ),
+            );
           }
         }
       }
@@ -925,10 +949,7 @@ async function handleTool(name: string, args: Record<string, any>) {
 }
 
 export function createMcpServer(): Server {
-  const server = new Server(
-    { name: "tencent-mcp", version: "0.1.1" },
-    { capabilities: { tools: {} } },
-  );
+  const server = new Server({ name: "tencent-mcp", version: "0.2.0" }, { capabilities: { tools: {} } });
 
   server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: TOOLS }));
 

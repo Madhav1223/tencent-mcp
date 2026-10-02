@@ -1,5 +1,5 @@
 import { readdir, readFile, stat } from "node:fs/promises";
-import { join, basename, resolve } from "node:path";
+import { join, basename, dirname, resolve } from "node:path";
 
 export interface SkillFile {
   name: string;
@@ -42,7 +42,12 @@ async function walk(dir: string, depth: number, out: SkillFile[]): Promise<void>
       if (!f.endsWith(".md") && !f.endsWith(".txt") && !f.endsWith(".json")) continue;
       const content = await readFile(full, "utf8");
       const rel = full.startsWith(resolve(".") + "/") ? full.slice(resolve(".").length + 1) : full;
-      out.push({ name: basename(f, ".md"), path: rel || full, content: content.slice(0, 8000) });
+      // AWS-style layout uses <skill-name>/skill.md — derive the skill name from
+      // the parent directory so hundreds of skill.md files don't collapse to one
+      // entry. First-wins dedupe in listSkills() still lets config/skills/ override.
+      const base = basename(f, ".md");
+      const fname = base.toLowerCase() === "skill" ? basename(dirname(full)) : base;
+      out.push({ name: fname, path: rel || full, content: content.slice(0, 8000) });
     } catch {
       // skip unreadable entries
     }

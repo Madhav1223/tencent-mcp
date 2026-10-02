@@ -1,4 +1,4 @@
-import { access, mkdir, readdir, readFile, rename, stat, writeFile } from "node:fs/promises";
+import { access, mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { constants } from "node:fs";
 import { basename, join, resolve } from "node:path";
 
@@ -108,7 +108,9 @@ export async function saveKnowledge(input: {
   if (!content) throw new Error("save_knowledge requires non-empty 'content'.");
   const status: KnowledgeStatus = input.status === "refined" ? "refined" : "unrefined";
   if (content.length > MAX_CONTENT_CHARS) {
-    throw new Error(`content too large (${content.length} chars, max ${MAX_CONTENT_CHARS}). Split it into smaller notes.`);
+    throw new Error(
+      `content too large (${content.length} chars, max ${MAX_CONTENT_CHARS}). Split it into smaller notes.`,
+    );
   }
   const base = await resolveKnowledgeDir();
   const dir = knowledgeSubdir(base, status);
@@ -121,7 +123,11 @@ export async function saveKnowledge(input: {
     name: basename(filePath, ".md"),
     status,
     path: filePath,
-    preview: content.split("\n").find((l) => l.trim())?.slice(0, 140) ?? "",
+    preview:
+      content
+        .split("\n")
+        .find((l) => l.trim())
+        ?.slice(0, 140) ?? "",
     bytes: s.size,
   };
 }
@@ -145,7 +151,11 @@ async function listDir(dir: string, status: KnowledgeStatus): Promise<KnowledgeE
         name: basename(f, ".md"),
         status,
         path: full,
-        preview: text.split("\n").find((l) => l.trim() && !l.startsWith(">"))?.slice(0, 140) ?? "",
+        preview:
+          text
+            .split("\n")
+            .find((l) => l.trim() && !l.startsWith(">"))
+            ?.slice(0, 140) ?? "",
         bytes: s.size,
       });
     } catch {
@@ -204,7 +214,11 @@ export async function promoteKnowledge(name: string): Promise<KnowledgeEntry> {
     name: basename(dest, ".md"),
     status: "refined",
     path: dest,
-    preview: text.split("\n").find((l) => l.trim() && !l.startsWith(">"))?.slice(0, 140) ?? "",
+    preview:
+      text
+        .split("\n")
+        .find((l) => l.trim() && !l.startsWith(">"))
+        ?.slice(0, 140) ?? "",
     bytes: s.size,
   };
 }

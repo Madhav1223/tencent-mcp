@@ -1,6 +1,5 @@
 export type Decision =
-  | { allow: true; reason: string; readonly: boolean }
-  | { allow: false; reason: string; readonly: boolean };
+  { allow: true; reason: string; readonly: boolean } | { allow: false; reason: string; readonly: boolean };
 
 const DEFAULT_READONLY_PREFIXES = [
   "Describe",
@@ -54,8 +53,24 @@ const DEFAULT_ALLOWED_MUTATIONS = [
   "tke:StartService",
 ];
 
+/**
+ * Singular/plural equivalence for allowlist entries: allowing `CreateTask`
+ * also allows `CreateTasks` and vice versa. Tencent APIs commonly expose both
+ * spellings and operators should not have to list each form. Only the simple
+ * trailing-"s" morphology is applied — never stemming of the stem itself.
+ */
+function sameActionVariant(allowed: string, action: string): boolean {
+  if (allowed === action) return true;
+  if (allowed + "s" === action) return true;
+  if (action + "s" === allowed) return true;
+  return false;
+}
+
 function csv(name: string): string[] {
-  return name.split(",").map((s) => s.trim()).filter(Boolean);
+  return name
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
 }
 
 function envList(envName: string, fallback: string[]): string[] {
@@ -72,10 +87,7 @@ export class SafetyPolicy {
   constructor() {
     this.readonlyPrefixes = envList("TENCENT_MCP_READONLY_PREFIXES", DEFAULT_READONLY_PREFIXES);
     this.denyPrefixes = envList("TENCENT_MCP_DENY_PREFIXES", DEFAULT_DENY_PREFIXES);
-    this.allowedMutations = envList(
-      "TENCENT_MCP_ALLOW_MUTATIONS",
-      DEFAULT_ALLOWED_MUTATIONS,
-    );
+    this.allowedMutations = envList("TENCENT_MCP_ALLOW_MUTATIONS", DEFAULT_ALLOWED_MUTATIONS);
   }
 
   decide(service: string, action: string): Decision {
@@ -83,15 +95,11 @@ export class SafetyPolicy {
       return { allow: false, reason: "Action must be a non-empty string", readonly: true };
     }
     const lowered = action.toLowerCase();
-    const expectedReadonlyPrefix = this.readonlyPrefixes.find(
-      (p) => lowered.startsWith(p.toLowerCase()),
-    );
+    const expectedReadonlyPrefix = this.readonlyPrefixes.find((p) => lowered.startsWith(p.toLowerCase()));
     if (expectedReadonlyPrefix) {
       return { allow: true, reason: `readonly prefix '${expectedReadonlyPrefix}'`, readonly: true };
     }
-    const expectedDenyPrefix = this.denyPrefixes.find(
-      (p) => lowered.startsWith(p.toLowerCase()),
-    );
+    const expectedDenyPrefix = this.denyPrefixes.find((p) => lowered.startsWith(p.toLowerCase()));
     if (expectedDenyPrefix) {
       return {
         allow: false,
@@ -99,13 +107,13 @@ export class SafetyPolicy {
         readonly: false,
       };
     }
-    const mutatedKey = `${service}:${action}`;
     const allowedEntry = this.allowedMutations.find((m) => {
       const [svc, act] = m.split(":");
-      return svc === service && (act === "*" || act === action);
+      return svc === service && (act === "*" || sameActionVariant(act, action));
     });
     if (allowedEntry) {
-      return { allow: true, reason: `explicit allowlist entry '${allowedEntry}'`, readonly: false };
+      const variant = allowedEntry.endsWith(`:${action}`) ? "" : " (singular/plural variant)";
+      return { allow: true, reason: `explicit allowlist entry '${allowedEntry}'${variant}`, readonly: false };
     }
     return {
       allow: false,
