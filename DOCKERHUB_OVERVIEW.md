@@ -1,6 +1,6 @@
 # Tencent MCP — Unified Tencent Cloud Gateway (Single Image)
 
-**`mppnp/tencent-mcp:0.1.1` / `latest`** — one container, **256 Tencent Cloud services** (COS, CVM, TKE, CLS, CAM, STS, DLC, WeData, EMR, TKE, …) via `tencentcloud-sdk-nodejs` + `cos-nodejs-sdk-v5` as MCP tools. `linux/amd64` · `node:20-alpine` · `tencentmcp:1000` non-root · `MIT` · `1.17GB` → `~220MB slim` available.
+**`mppnp/tencent-mcp:0.1.1` / `latest`** — one container, **256 Tencent Cloud services** (COS, CVM, TKE, CLS, CAM, STS, DLC, WeData, EMR, TKE, …) via `tencentcloud-sdk-nodejs` + `cos-nodejs-sdk-v5` as MCP tools. `linux/amd64` · `node:24-alpine` · `tencentmcp:1000` non-root · `MIT` · `1.17GB` → `~220MB slim` available.
 
 > **Single-image:** `MCP :8000` + `Grafana :5000` + `Loki :3100` (internal, not host-exposed) with pre-provisioned dashboards — no separate `grafana/loki` compose needed.
 

@@ -1,9 +1,7 @@
 # ---- build stage ------------------------------------------------------------
-FROM node:20.19.5-alpine3.22 AS build
+FROM node:24.21.0-alpine3.24 AS build
 WORKDIR /app
-RUN apk update && apk upgrade --no-cache && rm -rf /var/cache/apk/* \
- && npm install -g npm@11.6.2 \
- && npm cache clean --force
+RUN apk update && apk upgrade --no-cache && rm -rf /var/cache/apk/*
 COPY package.json package-lock.json ./
 RUN npm ci
 COPY tsconfig.json ./
@@ -16,17 +14,15 @@ FROM grafana/grafana:11.5.2 AS grafana
 FROM grafana/loki:3.4.2 AS loki
 
 # ---- runtime stage — single image, two ports --------------------------------
-FROM node:20.19.5-alpine3.22
+FROM node:24.21.0-alpine3.24
 ENV NODE_ENV=production
 LABEL org.opencontainers.image.title="Tencent MCP Server (single image)" \
   org.opencontainers.image.description="Tencent Cloud MCP (8000) + Grafana (5000) + Loki (3100 internal) — dashboards pre-provisioned, PowerBI-style navigation" \
   org.opencontainers.image.version="0.1.1" \
   org.opencontainers.image.licenses="MIT" \
-  org.opencontainers.image.base.name="node:20.19.5-alpine3.22"
+  org.opencontainers.image.base.name="node:24.21.0-alpine3.24"
 
 RUN apk update && apk upgrade --no-cache && rm -rf /var/cache/apk/* \
- && npm install -g npm@11.6.2 \
- && npm cache clean --force \
  && apk add --no-cache bash ca-certificates wget tini shadow \
  && addgroup -S -g 1000 tencentmcp 2>/dev/null || addgroup -S tencentmcp \
  && adduser -S -u 1000 -G tencentmcp tencentmcp 2>/dev/null || adduser -S tencentmcp -G tencentmcp \
