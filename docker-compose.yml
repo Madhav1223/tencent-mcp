@@ -36,7 +36,7 @@ services:
       TENCENT_MCP_APPROVAL_USER: "${TENCENT_MCP_APPROVAL_USER:-kali}"
       TENCENT_MCP_APPROVAL_PASSWORD: "${TENCENT_MCP_APPROVAL_PASSWORD:-kali}"
       TENCENTCLOUD_REGION: "${TENCENTCLOUD_REGION:-ap-singapore}"
-      TENCENT_MCP_ALLOW_MUTATIONS: "wedata:CreateWorkflow,wedata:CreateWorkflowFolder,wedata:CreateTask,wedata:CreateTriggerTask,wedata:UpdateTriggerTask,wedata:CreateTriggerWorkflow,wedata:CreateCodeFile,wedata:CreateCodeFolder,wedata:CreateTaskFolder,dlc:CreateTask,wedata:CreateTriggerWorkflowRun"
+      TENCENT_MCP_ALLOW_MUTATIONS: "wedata:CreateWorkflow,wedata:CreateWorkflowFolder,wedata:CreateTask,wedata:CreateTriggerTask,wedata:UpdateTriggerTask,wedata:CreateTriggerWorkflow,wedata:CreateCodeFile,wedata:CreateCodeFolder,wedata:CreateTaskFolder,dlc:CreateTask,wedata:CreateTriggerWorkflowRun,cos:putObjectCopy,cos:deleteObject"
       TENCENT_MCP_READONLY_PREFIXES: "${TENCENT_MCP_READONLY_PREFIXES:-}"
       TENCENT_MCP_DENY_PREFIXES: "${TENCENT_MCP_DENY_PREFIXES:-}"
       TENCENT_MCP_LOKI_ENDPOINT: "http://localhost:3100"
