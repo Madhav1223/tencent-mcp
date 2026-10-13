@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Tencent MCP Contributors
+
 import { readFile, stat } from "node:fs/promises";
 
 export interface ProjectMetadata {

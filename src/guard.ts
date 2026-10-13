@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Tencent MCP Contributors
+
 import { auditCall } from "./audit.js";
 import { getLogger } from "./log.js";
 import { SafetyPolicy } from "./policy.js";

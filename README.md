@@ -45,10 +45,10 @@ Published image: [mppnp/tencent-mcp on Docker Hub](https://hub.docker.com/r/mppn
 **1. Download**
 
 ```bash
-git clone https://github.com/YOUR_ORG/tencent-mcp.git && cd tencent-mcp
+git clone https://github.com/mppnp/tencent-mcp.git && cd tencent-mcp
 # or without git — just the compose + config:
-# curl -O https://raw.githubusercontent.com/YOUR_ORG/tencent-mcp/main/docker-compose.yml
-# curl -O https://raw.githubusercontent.com/YOUR_ORG/tencent-mcp/main/.env.example
+# curl -O https://raw.githubusercontent.com/mppnp/tencent-mcp/main/docker-compose.yml
+# curl -O https://raw.githubusercontent.com/mppnp/tencent-mcp/main/.env.example
 ```
 
 **2. Configure secrets (credentials ONLY via file — never commit real values)**
@@ -83,8 +83,21 @@ open http://localhost:8000/mcp # MCP endpoint (for opencode.json / claude.json)
 
 ### Publish a release
 
-The published Docker Hub image is owned by `mppnp`. To publish a new versioned
-tag and update `latest`:
+The canonical image is published to **Docker Hub** under
+[`mppnp/tencent-mcp`](https://hub.docker.com/r/mppnp/tencent-mcp). The
+GitHub Actions release workflow also pushes a mirror to
+**GHCR** (`ghcr.io/<owner>/tencent-mcp`) for every tag.
+
+**Default in `docker-compose.yml`:** `mppnp/tencent-mcp:latest`. Override
+`TENCENT_MCP_IMAGE` in `.env` to use a GHCR tag, a specific version, or your
+own fork:
+
+```bash
+# .env
+TENCENT_MCP_IMAGE=ghcr.io/your-org/tencent-mcp:0.2.0
+```
+
+To publish a new Docker Hub tag and update `latest`:
 
 ```bash
 docker login
@@ -93,9 +106,9 @@ docker push mppnp/tencent-mcp:0.2.0
 docker push mppnp/tencent-mcp:latest
 ```
 
-Consumers can use the default `mppnp/tencent-mcp:latest` image or set
-`TENCENT_MCP_IMAGE=mppnp/tencent-mcp:<tag>` in `.env` before running Compose.
-Do not publish a customized image containing credentials or private metadata.
+> Do not publish a customized image containing credentials or private
+> metadata. The published image must always be a clean build from this
+> repository.
 
 To run the image without Compose (single image, no external Loki/Grafana):
 
@@ -521,3 +534,14 @@ if intended.
 ```bash
 npm test
 ```
+
+## Documentation
+
+- [`docs/POLICY_AND_PERMISSIONS.md`](docs/POLICY_AND_PERMISSIONS.md) — full
+  policy reference: decision order, default readonly/deny prefixes, mutation
+  allowlist, override keys.
+- [`CHANGELOG.md`](CHANGELOG.md) — release notes.
+- [`SECURITY.md`](SECURITY.md) — vulnerability reporting.
+- [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) — community standards.
+- [`.github/CONTRIBUTING.md`](.github/CONTRIBUTING.md) — local dev, TDD, PR
+  rules, integration test.

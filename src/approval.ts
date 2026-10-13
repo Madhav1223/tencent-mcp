@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Tencent MCP Contributors
+
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 
 export interface ApprovalRequest {

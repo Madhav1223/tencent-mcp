@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Tencent MCP Contributors
+
 export type SqlRisk = "safe" | "dangerous";
 
 export interface SqlClassification {

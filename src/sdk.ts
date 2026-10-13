@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Tencent MCP Contributors
+
 import { createRequire } from "node:module";
 import { readFile, stat } from "node:fs/promises";
 import { fileURLToPath } from "node:url";

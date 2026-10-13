@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Tencent MCP Contributors
+
 export type Decision =
   { allow: true; reason: string; readonly: boolean } | { allow: false; reason: string; readonly: boolean };
 

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Tencent MCP Contributors
+
 import { createWriteStream, mkdirSync, WriteStream } from "node:fs";
 import { dirname } from "node:path";
 import { hostname } from "node:os";

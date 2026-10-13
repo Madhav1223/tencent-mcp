@@ -8,6 +8,21 @@ if ! grep -q "loki" /etc/hosts 2>/dev/null; then
 fi
 chown -R 472:472 /var/lib/grafana 2>/dev/null || true
 chown -R 472:472 /var/log/grafana 2>/dev/null || true
+
+# Loud startup warning when the bundled defaults are still in use. The defaults
+# are safe only for local experimentation — anyone with the docker image can
+# run them. This block never fails the container; it just surfaces the risk.
+if [ "${TENCENT_MCP_APPROVAL_USER:-}" = "kali" ] || [ "${TENCENT_MCP_APPROVAL_PASSWORD:-}" = "kali" ]; then
+  cat <<'WARN' >&2
+[entrypoint] WARNING: TENCENT_MCP_APPROVAL_USER and/or TENCENT_MCP_APPROVAL_PASSWORD
+              are still set to the bundled default "kali". Anyone reaching the
+              container can approve destructive SQL. Override both in your
+              .env file (or compose environment) before exposing the service.
+WARN
+fi
+if [ "${GRAFANA_ADMIN_PASSWORD:-}" = "change-me" ] || [ "${GF_SECURITY_ADMIN_PASSWORD:-}" = "change-me" ]; then
+  echo "[entrypoint] WARNING: Grafana admin password is the bundled default 'change-me' — override GRAFANA_ADMIN_PASSWORD in .env" >&2
+fi
 # Knowledge base must be writable by the MCP process (runs as root or tencentmcp).
 # /app/skills is the writable named volume — ensure it survives even if
 # ./skills was baked into image.

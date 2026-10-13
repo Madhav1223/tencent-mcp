@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Tencent MCP Contributors
+
 import { readdir, readFile, stat } from "node:fs/promises";
 import { join, basename, dirname, resolve } from "node:path";
 
