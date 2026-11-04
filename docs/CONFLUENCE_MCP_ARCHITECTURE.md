@@ -138,12 +138,12 @@ rule is a readonly-prefix match.
 
 ### Environment variables
 
-| Variable | Purpose |
-|---|---|
-| `TENCENT_MCP_APPROVAL_USER` | Username required for human approval endpoints. |
-| `TENCENT_MCP_APPROVAL_PASSWORD` | Password required for human approval endpoints. |
-| `TENCENT_MCP_ALLOW_MUTATIONS` | Comma-separated mutation allowlist, for example `cos:putObject,wedata:CreateTask`. |
-| `TENCENT_MCP_DENY_PREFIXES` | Comma-separated dangerous action prefixes. A configured value replaces the defaults. |
+| Variable                        | Purpose                                                                              |
+| ------------------------------- | ------------------------------------------------------------------------------------ |
+| `TENCENT_MCP_APPROVAL_USER`     | Username required for human approval endpoints.                                      |
+| `TENCENT_MCP_APPROVAL_PASSWORD` | Password required for human approval endpoints.                                      |
+| `TENCENT_MCP_ALLOW_MUTATIONS`   | Comma-separated mutation allowlist, for example `cos:putObject,wedata:CreateTask`.   |
+| `TENCENT_MCP_DENY_PREFIXES`     | Comma-separated dangerous action prefixes. A configured value replaces the defaults. |
 
 These are startup configuration values. Restart the MCP container after
 changing them. They do not grant Tencent permissions; CAM/IAM still controls
@@ -290,16 +290,16 @@ the safety policy still applies to every action.
 
 In addition to direct Tencent APIs, the server provides:
 
-| Capability | Purpose |
-|---|---|
-| `get_caller_identity` | Validate credentials and show the Tencent account identity through STS. |
-| `run_dlc_sql` | Submit and monitor DLC SQL; safe read SQL runs directly, while mutating SQL requires approval. |
-| `run_wedata_workflow` | Trigger and monitor WeData workflows and collect failure evidence/RCA details. |
-| `get_audit_policy` | Display active readonly prefixes, deny prefixes, and mutation allowlist. |
-| `get_metadata_context` | Read configured defaults such as region, WeData project/workflow, and DLC engine/database. |
-| `save_knowledge` | Add a Markdown lesson to the MCP-managed `refined` or `unrefined` knowledge base. |
-| `list_knowledge` | Browse knowledge-base notes, optionally filtered by status. |
-| `promote_knowledge` | Move a validated unrefined note into the refined knowledge base. |
+| Capability             | Purpose                                                                                        |
+| ---------------------- | ---------------------------------------------------------------------------------------------- |
+| `get_caller_identity`  | Validate credentials and show the Tencent account identity through STS.                        |
+| `run_dlc_sql`          | Submit and monitor DLC SQL; safe read SQL runs directly, while mutating SQL requires approval. |
+| `run_wedata_workflow`  | Trigger and monitor WeData workflows and collect failure evidence/RCA details.                 |
+| `get_audit_policy`     | Display active readonly prefixes, deny prefixes, and mutation allowlist.                       |
+| `get_metadata_context` | Read configured defaults such as region, WeData project/workflow, and DLC engine/database.     |
+| `save_knowledge`       | Add a Markdown lesson to the MCP-managed `refined` or `unrefined` knowledge base.              |
+| `list_knowledge`       | Browse knowledge-base notes, optionally filtered by status.                                    |
+| `promote_knowledge`    | Move a validated unrefined note into the refined knowledge base.                               |
 
 Knowledge notes are stored under the configured knowledge directory, normally
 `/app/skills/{refined,unrefined}` in Docker. They are discovered by

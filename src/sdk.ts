@@ -321,7 +321,8 @@ export async function callTencentApi(
   if (!resolved) throw new Error(`Unknown service: '${service}'. Use list_tencent_services to discover services.`);
 
   const versionResolved = profile?.version ? resolveServiceVersion(service, profile.version) : resolved;
-  if (!versionResolved) throw new Error(`Unknown service: '${service}'. Use list_tencent_services to discover services.`);
+  if (!versionResolved)
+    throw new Error(`Unknown service: '${service}'. Use list_tencent_services to discover services.`);
   const candidates = await resolveCredentialCandidates();
   if (candidates.length === 0) {
     const why = credentialFileProblem();
@@ -387,8 +388,7 @@ async function performCall(
     return { service, version: "xml-rest", action, response };
   }
 
-  let svcMod: { Client: new (opts: any) => any } =
-    tencentcloud[service][resolved.version];
+  let svcMod: { Client: new (opts: any) => any } = tencentcloud[service][resolved.version];
   let chosenVersion: string = resolved.version;
 
   const regionValue = region && region.trim() !== "" ? region : defaultRegion();
@@ -398,9 +398,7 @@ async function performCall(
     profile: { httpProfile: { reqTimeout: profile?.httpTimeout ?? 60 } },
   });
   if (typeof client[action] !== "function") {
-    const available = Object.getOwnPropertyNames(
-      Object.getPrototypeOf(new svcMod.Client({ credential: {} })),
-    )
+    const available = Object.getOwnPropertyNames(Object.getPrototypeOf(new svcMod.Client({ credential: {} })))
       .filter((m) => m !== "constructor" && m !== "request" && /^[A-Z]/.test(m))
       .join(", ");
     throw new Error(

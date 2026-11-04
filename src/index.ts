@@ -5,7 +5,15 @@
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { CallToolRequestSchema, ListToolsRequestSchema, Tool } from "@modelcontextprotocol/sdk/types.js";
-import { defaultRegion, credentialFileProblem, listServices, listVersions, resolveCredentials, resolveService, resolveServiceVersion } from "./sdk.js";
+import {
+  defaultRegion,
+  credentialFileProblem,
+  listServices,
+  listVersions,
+  resolveCredentials,
+  resolveService,
+  resolveServiceVersion,
+} from "./sdk.js";
 import { auditCall, auditLogger } from "./audit.js";
 import { classifySql } from "./sqlguard.js";
 import { runWedataWorkflow } from "./wedata.js";

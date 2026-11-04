@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+
 - Replaced `YOUR_ORG/tencent-mcp` placeholders in `README.md` with the canonical
   `mppnp/tencent-mcp` path.
 - Added SPDX `License-Identifier: MIT` headers across `src/` and `test/`.
@@ -15,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Linked `docs/POLICY_AND_PERMISSIONS.md` from `README.md`.
 
 ### Added
+
 - `CHANGELOG.md`, `.editorconfig`, `.nvmrc`, `.context/{goal,summary,map}.md`.
 - `.github/CODEOWNERS` for high-risk paths (release workflow, Dockerfile,
   `src/policy.ts`, `src/guard.ts`, `src/approval.ts`).
@@ -22,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [0.2.0] - 2026-10-04
 
 ### Added
+
 - New Tencent Cloud skills: WSS, YINSUDA, YUNJING, YUNSOU, WeData CodeStudio
   fileops.
 - Unit and core test suites.
@@ -32,6 +35,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [0.1.1] - 2026-10-02
 
 ### Added
+
 - Single-image multi-stage build: MCP `:8000` + Grafana `:5000` + Loki
   internal `:3100` with pre-provisioned dashboards.
 - PowerBI-style Next/Previous navigation in dashboards.
@@ -43,6 +47,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [0.1.0] - 2026-09
 
 ### Added
+
 - Initial public release.
 - 256 Tencent Cloud services exposed as MCP tools via
   `tencentcloud-sdk-nodejs` and `cos-nodejs-sdk-v5`.

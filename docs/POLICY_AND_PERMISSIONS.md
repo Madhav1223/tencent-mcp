@@ -108,5 +108,5 @@ Every call → `auditCall` with `allowed`, `readonly`, `reason`, `outcome: succe
 
 ## Workflow extras
 
-* `run_wedata_workflow` needs `wedata:CreateTriggerWorkflowRun` (pre-allowlisted) + reads `wedata:List*`/`GetTaskInstanceLog` (readonly).
-* `run_dlc_sql` needs DLC read + `dlc:CreateTasks` + `dlc:DescribeDataEngines`/`DescribeTasks`/`QueryResult`.
+- `run_wedata_workflow` needs `wedata:CreateTriggerWorkflowRun` (pre-allowlisted) + reads `wedata:List*`/`GetTaskInstanceLog` (readonly).
+- `run_dlc_sql` needs DLC read + `dlc:CreateTasks` + `dlc:DescribeDataEngines`/`DescribeTasks`/`QueryResult`.

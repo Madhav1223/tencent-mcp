@@ -64,9 +64,7 @@ export async function checkedCall(
       action,
       params,
       region,
-      opts.httpTimeout || opts.version
-        ? { httpTimeout: opts.httpTimeout, version: opts.version }
-        : undefined,
+      opts.httpTimeout || opts.version ? { httpTimeout: opts.httpTimeout, version: opts.version } : undefined,
     );
     await auditCall({
       service,

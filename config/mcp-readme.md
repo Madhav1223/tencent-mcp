@@ -31,7 +31,7 @@ Unified Tencent Cloud MCP gateway — one server, 256 Tencent Cloud services via
 | `list_tencent_services` | List 256 services (cos, cvm, tke, cls, cam, sts…)                           |
 | `list_service_actions`  | Versions + actions for a service (optional `version` pin)                   |
 | `get_caller_identity`   | STS GetCallerIdentity — verify creds                                        |
-| `call_tencent_api`      | Call any Tencent API (deny-by-default policy; optional `version` pin)        |
+| `call_tencent_api`      | Call any Tencent API (deny-by-default policy; optional `version` pin)       |
 | `run_dlc_sql`           | DLC Data Lake Compute SQL — SELECT/SHOW auto, mutating needs human approval |
 | `run_wedata_workflow`   | Trigger/monitor WeData workflow + RCA on failure                            |
 | `get_audit_policy`      | Show readonly/deny prefixes + allowlist                                     |

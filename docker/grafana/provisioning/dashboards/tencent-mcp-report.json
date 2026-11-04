@@ -2,12 +2,7 @@
   "uid": "tencent-mcp-report",
   "title": "Tencent MCP - Report",
   "description": "Executive report: SLO/SLI, latency, hotspots and RCA - complements the Operations audit dashboard.",
-  "tags": [
-    "tencent-mcp",
-    "report",
-    "slo",
-    "rca"
-  ],
+  "tags": ["tencent-mcp", "report", "slo", "rca"],
   "timezone": "browser",
   "schemaVersion": 39,
   "version": 1,
@@ -110,9 +105,7 @@
         "textMode": "value",
         "reduceOptions": {
           "values": false,
-          "calcs": [
-            "lastNotNull"
-          ]
+          "calcs": ["lastNotNull"]
         }
       },
       "targets": [
@@ -234,9 +227,7 @@
         "textMode": "value",
         "reduceOptions": {
           "values": false,
-          "calcs": [
-            "lastNotNull"
-          ]
+          "calcs": ["lastNotNull"]
         }
       },
       "targets": [
@@ -300,9 +291,7 @@
         "textMode": "value",
         "reduceOptions": {
           "values": false,
-          "calcs": [
-            "lastNotNull"
-          ]
+          "calcs": ["lastNotNull"]
         }
       },
       "targets": [
@@ -368,9 +357,7 @@
         "textMode": "value",
         "reduceOptions": {
           "values": false,
-          "calcs": [
-            "lastNotNull"
-          ]
+          "calcs": ["lastNotNull"]
         }
       },
       "targets": [
@@ -436,9 +423,7 @@
         "textMode": "value",
         "reduceOptions": {
           "values": false,
-          "calcs": [
-            "lastNotNull"
-          ]
+          "calcs": ["lastNotNull"]
         }
       },
       "targets": [
@@ -526,10 +511,7 @@
         "legend": {
           "displayMode": "list",
           "placement": "bottom",
-          "calcs": [
-            "mean",
-            "max"
-          ]
+          "calcs": ["mean", "max"]
         }
       },
       "targets": [
@@ -595,21 +577,13 @@
         "legend": {
           "displayMode": "list",
           "placement": "right",
-          "values": [
-            "value",
-            "percent"
-          ]
+          "values": ["value", "percent"]
         },
         "pieType": "donut",
-        "displayLabels": [
-          "value",
-          "percent"
-        ],
+        "displayLabels": ["value", "percent"],
         "reduceOptions": {
           "values": false,
-          "calcs": [
-            "lastNotNull"
-          ]
+          "calcs": ["lastNotNull"]
         }
       },
       "targets": [
@@ -669,9 +643,7 @@
         "valueMode": "color",
         "reduceOptions": {
           "values": false,
-          "calcs": [
-            "lastNotNull"
-          ]
+          "calcs": ["lastNotNull"]
         }
       },
       "targets": [
@@ -727,9 +699,7 @@
         "valueMode": "color",
         "reduceOptions": {
           "values": false,
-          "calcs": [
-            "lastNotNull"
-          ]
+          "calcs": ["lastNotNull"]
         }
       },
       "targets": [
