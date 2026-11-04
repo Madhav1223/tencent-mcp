@@ -388,8 +388,8 @@ async function performCall(
     return { service, version: "xml-rest", action, response };
   }
 
-  let svcMod: { Client: new (opts: any) => any } = tencentcloud[service][resolved.version];
-  let chosenVersion: string = resolved.version;
+  const svcMod: { Client: new (opts: any) => any } = tencentcloud[service][resolved.version];
+  const chosenVersion: string = resolved.version;
 
   const regionValue = region && region.trim() !== "" ? region : defaultRegion();
   const client = new svcMod.Client({
