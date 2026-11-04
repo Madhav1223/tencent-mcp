@@ -9,53 +9,7 @@ or are blocked.
 
 ## Architecture and data flow
 
-```plantuml
-@startuml
-title Tencent MCP request and approval flow
-
-actor "MCP client" as Client
-component "MCP HTTP server\n/mcp" as Http
-component "MCP tool layer" as Tools
-component "SQL guard" as SqlGuard
-component "SafetyPolicy\n(policy gate)" as Policy
-component "Approval API\n/approvals/:id" as Approval
-component "Tencent SDK" as SDK
-database "Tencent Cloud" as Tencent
-database "Audit sinks\nNDJSON / Loki" as Audit
-
-Client -> Http: JSON-RPC tool call
-Http -> Tools: Dispatch tool
-Tools -> SqlGuard: Inspect embedded SQL
-alt Unsafe SQL
-  SqlGuard -> Approval: Create pending approval
-  Approval --> Client: approval_id
-  Client -> Approval: POST approve=true
-  Approval -> Tools: Execute once
-  Tools -> Policy: Recheck service + action
-else Safe SQL or non-SQL call
-  SqlGuard -> Policy: service + action
-end
-Policy -> Audit: Log decision
-
-alt Read-only prefix
-  Policy -> SDK: Allow
-else Explicit mutation allowlist
-  Policy -> SDK: Allow
-else Dangerous or unknown mutation
-  Policy --> Tools: Block
-  Tools --> Client: Policy error
-end
-
-SDK -> Tencent: API request
-Tencent --> SDK: Response
-SDK -> Audit: Success or error
-SDK --> Client: Tool result
-
-Client -> Approval: GET /approvals/:id
-Approval -> Approval: Verify approval user/password
-Approval -> Approval: Consume request after one execution
-@enduml
-```
+![Tencent MCP request and approval flow](dfd.png)
 
 ## Deployment component diagram
 
@@ -63,56 +17,7 @@ The default Docker Compose deployment is a single `tencent-mcp` container.
 MCP, Grafana, and Loki run inside that container; only MCP port `8000` and
 Grafana port `5000` are published to localhost.
 
-```plantuml
-@startuml
-title Tencent MCP deployment components
-left to right direction
-skinparam componentStyle rectangle
-
-actor "MCP client" as Client
-actor "Operator" as Operator
-cloud "Tencent Cloud APIs" as Tencent
-
-node "Docker host" as Host {
-  component "tencent-mcp\ncontainer" as Container {
-    component "MCP server\nStreamable HTTP :8000\n/mcp, /approvals, /healthz" as MCP
-    component "Policy + SDK layer" as SDK
-    component "Grafana :5000" as Grafana
-    component "Loki :3100\ninternal" as Loki
-  }
-
-  folder "credentials.json\n(read-only mount)" as Creds
-  folder "config/\nmetadata + skills (read-only)" as Config
-  database "Knowledge volume\n/app/skills" as Knowledge
-  database "Audit volume\n/app/logs" as Logs
-  database "Grafana data volume" as GrafanaData
-  database "Loki data volume" as LokiData
-}
-
-Client --> MCP : JSON-RPC / MCP
-Operator --> MCP : approval API\nBasic Auth
-Operator --> Grafana : dashboards
-
-MCP --> SDK : tool dispatch
-SDK --> Tencent : signed API calls
-SDK --> Logs : redacted audit.ndjson\nand app.ndjson
-SDK --> Loki : audit records
-Loki --> LokiData : persist logs
-Grafana --> Loki : query dashboards
-Grafana --> GrafanaData : persist dashboards/config
-
-MCP --> Creds : read rotating credentials
-MCP --> Config : read metadata and skills
-MCP --> Knowledge : save/list/promote notes
-
-note right of Container
-Environment controls include:
-TENCENT_MCP_ALLOW_MUTATIONS
-TENCENT_MCP_DENY_PREFIXES
-TENCENT_MCP_APPROVAL_USER/PASSWORD
-end note
-@enduml
-```
+![Tencent MCP deployment components](deployment_diagram.png)
 
 ## Mutation controls
 
