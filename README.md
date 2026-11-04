@@ -10,6 +10,8 @@ gateway, but for Tencent Cloud: one server, every service.
 
 - **`call_tencent_api`** - call any Tencent Cloud API action through the official
   `tencentcloud-sdk-nodejs` (256 services: COS, CVM, TKE, CLS, CAM, STS, and more).
+  Optional `version` parameter pins an older API version (e.g. `2021-08-20` for
+  wedata's legacy v2021 API) instead of the newest installed SDK version.
 - **`list_tencent_services`** - discover all supported services.
 - **`list_service_actions`** - list versions and actions for a service.
 - **`get_caller_identity`** - verify credentials and account (via STS).

@@ -1,6 +1,6 @@
 # Tencent MCP — Unified Tencent Cloud Gateway (Single Image)
 
-**`mppnp/tencent-mcp:0.2.0` / `latest`** — one container, **256 Tencent Cloud services** (COS, CVM, TKE, CLS, CAM, STS, DLC, WeData, EMR, TKE, …) via `tencentcloud-sdk-nodejs` + `cos-nodejs-sdk-v5` as MCP tools. `linux/amd64` · `node:24-alpine` · `tencentmcp:1000` non-root · `MIT` · `1.17GB` → `~220MB slim` available.
+**`mppnp/tencent-mcp:latest`** — one container, **260 Tencent Cloud services** (COS, CVM, TKE, CLS, CAM, STS, DLC, WeData, EMR, VPC, …) via `tencentcloud-sdk-nodejs` + `cos-nodejs-sdk-v5` as MCP tools. `linux/amd64` · `node:24-alpine` · `tencentmcp:1000` non-root · `MIT`.
 
 > **Single-image:** `MCP :8000` + `Grafana :5000` + `Loki :3100` (internal, not host-exposed) with pre-provisioned dashboards — no separate `grafana/loki` compose needed.
 
@@ -9,7 +9,7 @@
 ## Pull & Run (30s)
 
 ````bash
-docker pull mppnp/tencent-mcp:0.2.0  # or :latest (=0.2.0)
+docker pull mppnp/tencent-mcp:latest
 mkdir tencent-mcp && cd tencent-mcp
 # 1) create creds + config (file ONLY, env vars disabled)
 mkdir -p creds config/skills
@@ -43,7 +43,7 @@ docker run --rm -p 127.0.0.1:8000:8000 -p 127.0.0.1:5000:5000 \
   -v "$(pwd)/config:/app/config:ro" -v "$(pwd)/creds:/app/creds:ro" \
   -v tencent_mcp_logs:/app/logs -v tencent_mcp_skills:/app/skills \
   -e TENCENT_MCP_APPROVAL_USER=operator -e TENCENT_MCP_APPROVAL_PASSWORD=change-me \
-  -e TENCENTCLOUD_REGION=ap-singapore --tmpfs /tmp:mode=1777,size=256m mppnp/tencent-mcp:0.2.0
+  -e TENCENTCLOUD_REGION=ap-singapore --tmpfs /tmp:mode=1777,size=256m mppnp/tencent-mcp:latest
 ````
 
 ### `docker-compose.yml` (copy as is)
@@ -52,7 +52,7 @@ docker run --rm -p 127.0.0.1:8000:8000 -p 127.0.0.1:5000:5000 \
 name: tencent-mcp-single
 services:
   tencent-mcp:
-    image: mppnp/tencent-mcp:0.2.0
+    image: mppnp/tencent-mcp:latest
     container_name: tencent-mcp
     restart: unless-stopped
     ports:
@@ -168,12 +168,14 @@ Explore: `{job="tencent-mcp-audit"}|json|service="wedata" outcome="error"` — v
 
 `config/metadata.md` — JSON-in-Markdown region/wedata/dlc defaults, hot-reloaded. `.env` for non-secret overrides, `TENCENT_MCP_KNOWLEDGE_DIR=/app/skills`.
 
-Full env: `README.md` + `.env.example`. Image: `org.opencontainers.image.version=0.2.0`, `MIT`.
-
----
+Full env: `README.md` + `.env.example`. The readme template is generated
+dynamically at `/mcp/readme`; it uses the mounted `/app/config/mcp-readme.md`
+when present and falls back to the image copy at `/app/config-baked/mcp-readme.md`.
+Image: `MIT`.
 
 ## Tags
 
-- `0.2.0` (current: Node 24 LTS, 264 per-service skills, singular/plural allowlist matching), `latest` → `0.2.0`
-- `0.1.1` (previous, `c750a1dc`), `0.1.0` (`9615bea`)
-- Pull: `docker pull mppnp/tencent-mcp:0.2.0`
+- `latest` (current build from this repository)
+- `0.2.0` (previous documented release)
+- `0.1.1` (`c750a1dc`), `0.1.0` (`9615bea`)
+- Pull: `docker pull mppnp/tencent-mcp:latest`

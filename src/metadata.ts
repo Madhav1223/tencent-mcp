@@ -27,7 +27,14 @@ export interface MetadataDocument {
 }
 
 const DEFAULT_PATH = "/app/config/metadata.md";
-let cached: { path: string; mtimeMs: number; value: MetadataDocument } | undefined;
+// Change signature must be stronger than mtime alone: two writes can land in
+// the same millisecond (fast editors, fs mtime granularity) and silently serve
+// stale content.
+let cached: { path: string; sign: string; value: MetadataDocument } | undefined;
+
+function fileSignature(s: { mtimeMs: number; ctimeMs: number; size: number }): string {
+  return `${s.mtimeMs}-${s.ctimeMs}-${s.size}`;
+}
 
 function metadataPath(): string {
   return process.env.TENCENT_MCP_METADATA_FILE || DEFAULT_PATH;
@@ -47,9 +54,10 @@ export async function loadMetadata(): Promise<MetadataDocument> {
   const path = metadataPath();
   try {
     const fileStat = await stat(path);
-    if (cached?.path === path && cached.mtimeMs === fileStat.mtimeMs) return cached.value;
+    const sign = fileSignature(fileStat);
+    if (cached?.path === path && cached.sign === sign) return cached.value;
     const value = parseDocument(await readFile(path, "utf8"));
-    cached = { path, mtimeMs: fileStat.mtimeMs, value };
+    cached = { path, sign, value };
     return value;
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;

@@ -17,7 +17,7 @@ import {
 } from "./approval.js";
 import { getMetadataContext } from "./metadata.js";
 import { listSkills } from "./skills.js";
-import { defaultRegion, resolveCredentials } from "./sdk.js";
+import { defaultRegion, credentialFileProblem, resolveCredentials } from "./sdk.js";
 import { checkedCall } from "./guard.js";
 
 export interface HttpServerOptions {
@@ -123,8 +123,33 @@ export function startHttpServer(options: HttpServerOptions): Promise<{ close: ()
                 }`,
             )
             .join("\n");
-    const templatePath = process.env.TENCENT_MCP_README_FILE ?? resolve("config/mcp-readme.md");
-    const template = await readFile(templatePath, "utf8");
+    const configuredTemplatePath = process.env.TENCENT_MCP_README_FILE;
+    let template: string;
+    if (configuredTemplatePath) {
+      template = await readFile(configuredTemplatePath, "utf8");
+    } else {
+      const templatePaths = [
+        resolve("config/mcp-readme.md"),
+        "/app/config-baked/mcp-readme.md",
+        resolve("config-baked/mcp-readme.md"),
+      ];
+      let lastError: unknown;
+      template = "";
+      for (const templatePath of templatePaths) {
+        try {
+          template = await readFile(templatePath, "utf8");
+          break;
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+          lastError = error;
+        }
+      }
+      if (!template) {
+        throw lastError instanceof Error
+          ? lastError
+          : new Error(`Unable to find MCP readme template in: ${templatePaths.join(", ")}`);
+      }
+    }
     return template
       .replaceAll("{{BASE_PATH}}", basePath)
       .replaceAll("{{PORT}}", String(port))
@@ -145,7 +170,8 @@ export function startHttpServer(options: HttpServerOptions): Promise<{ close: ()
         configured: false,
         ok: false,
         error:
-          "Missing credentials. Provide creds/credentials.json at TENCENT_MCP_CRED_FILE (/app/creds/credentials.json).",
+          "Missing credentials. Provide creds/credentials.json at TENCENT_MCP_CRED_FILE (/app/creds/credentials.json)." +
+          (credentialFileProblem() ? ` Reason: ${credentialFileProblem()}.` : ""),
         cred_file: process.env.TENCENT_MCP_CRED_FILE || "/app/creds/credentials.json",
       };
       stsCache = { at: now, payload };

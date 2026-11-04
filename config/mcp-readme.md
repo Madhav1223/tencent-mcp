@@ -29,9 +29,9 @@ Unified Tencent Cloud MCP gateway — one server, 256 Tencent Cloud services via
 | Tool                    | Purpose                                                                     |
 | ----------------------- | --------------------------------------------------------------------------- |
 | `list_tencent_services` | List 256 services (cos, cvm, tke, cls, cam, sts…)                           |
-| `list_service_actions`  | Versions + actions for a service                                            |
+| `list_service_actions`  | Versions + actions for a service (optional `version` pin)                   |
 | `get_caller_identity`   | STS GetCallerIdentity — verify creds                                        |
-| `call_tencent_api`      | Call any Tencent API (deny-by-default policy)                               |
+| `call_tencent_api`      | Call any Tencent API (deny-by-default policy; optional `version` pin)        |
 | `run_dlc_sql`           | DLC Data Lake Compute SQL — SELECT/SHOW auto, mutating needs human approval |
 | `run_wedata_workflow`   | Trigger/monitor WeData workflow + RCA on failure                            |
 | `get_audit_policy`      | Show readonly/deny prefixes + allowlist                                     |
@@ -45,9 +45,12 @@ Unified Tencent Cloud MCP gateway — one server, 256 Tencent Cloud services via
 ```json
 {"tool":"list_tencent_services"}
 {"tool":"call_tencent_api","service":"cvm","action":"DescribeInstances","params":{"Limit":10},"region":"ap-singapore"}
+{"tool":"call_tencent_api","service":"wedata","action":"CreateTaskNew","version":"2021-08-20","params":{"ProjectId":"p-xxxx","WorkflowId":"wf-xxxx","TaskName":"my_task","TaskType":31,"Content":"<base64>"},"region":"ap-singapore"}
 {"tool":"run_dlc_sql","sql":"SELECT * FROM analytics.sales LIMIT 20","database":"analytics"}
 {"tool":"run_wedata_workflow","mode":"run","workflow_id":"wf-xxxx"}
 ```
+
+By default every call targets the **newest installed SDK version** of the service. Pass `version` on `call_tencent_api`/`list_service_actions` to pin an older one (e.g. `2021-08-20` for wedata's legacy v2021 API, needed for project/workflow authoring in workflow-scheduling-mode projects). Versions are accepted with or without a leading `v` and validated against the SDK installed in the image.
 
 ## How to configure — cold start avoidance
 

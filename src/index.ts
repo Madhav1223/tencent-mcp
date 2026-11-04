@@ -5,7 +5,7 @@
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { CallToolRequestSchema, ListToolsRequestSchema, Tool } from "@modelcontextprotocol/sdk/types.js";
-import { defaultRegion, listServices, listVersions, resolveCredentials, resolveService } from "./sdk.js";
+import { defaultRegion, credentialFileProblem, listServices, listVersions, resolveCredentials, resolveService, resolveServiceVersion } from "./sdk.js";
 import { auditCall, auditLogger } from "./audit.js";
 import { classifySql } from "./sqlguard.js";
 import { runWedataWorkflow } from "./wedata.js";
@@ -25,11 +25,16 @@ const TOOLS: Tool[] = [
   {
     name: "list_service_actions",
     description:
-      "List the available API actions (versions and method names) for a given Tencent Cloud service, e.g. 'cos', 'cvm', 'sts'.",
+      "List the available API actions (versions and method names) for a given Tencent Cloud service, e.g. 'cos', 'cvm', 'sts'. Optionally pass 'version' (e.g. '2021-08-20') to list the actions of a specific SDK version instead of the newest.",
     inputSchema: {
       type: "object",
       properties: {
         service: { type: "string", description: "Tencent Cloud service name, e.g. 'cvm' or 'cos'" },
+        version: {
+          type: "string",
+          description:
+            "Optional API version to pin (e.g. '2021-08-20', with or without leading 'v'). Default: newest installed version.",
+        },
       },
       required: ["service"],
     },
@@ -63,6 +68,11 @@ const TOOLS: Tool[] = [
         region: {
           type: "string",
           description: `Tencent Cloud region (default: ${defaultRegion()}).`,
+        },
+        version: {
+          type: "string",
+          description:
+            "API version to pin, e.g. '2021-08-20' for wedata legacy workflow-scheduling projects (with or without leading 'v'). Default: the SDK's newest installed version. Use list_service_actions to see available versions.",
         },
       },
       required: ["service", "action"],
@@ -550,17 +560,24 @@ async function handleTool(name: string, args: Record<string, any>) {
         outcome: "success",
       });
       const service = String(args.service ?? "");
-      const resolved = resolveService(service);
-      if (!resolved) {
-        return fail(`Unknown service '${service}'. Use list_tencent_services to discover services.`);
+      const requestedVersion = args.version ? String(args.version) : undefined;
+      try {
+        const resolved = resolveServiceVersion(service, requestedVersion);
+        if (!resolved) {
+          return fail(`Unknown service '${service}'. Use list_tencent_services to discover services.`);
+        }
+        const versions = listVersions(service);
+        return ok({
+          service,
+          requested_version: requestedVersion ?? null,
+          versions,
+          latestVersion: resolveService(service)?.version ?? null,
+          resolvedVersion: resolved.version,
+          actions: resolved.actions,
+        });
+      } catch (err) {
+        return fail(err instanceof Error ? err.message : String(err));
       }
-      const versions = listVersions(service);
-      return ok({
-        service,
-        versions,
-        latestVersion: resolved.version,
-        actions: resolved.actions,
-      });
     }
     case "get_caller_identity": {
       const creds = await resolveCredentials();
@@ -576,8 +593,10 @@ async function handleTool(name: string, args: Record<string, any>) {
           durationMs: Date.now() - toolStarted,
           outcome: "blocked",
         });
+        const credWhy = credentialFileProblem();
         return fail(
-          "Missing credentials. Provide creds/credentials.json with {secretId, secretKey, token} (TENCENT_MCP_CRED_FILE=/app/creds/credentials.json). Env vars are disabled.",
+          "Missing credentials. Provide creds/credentials.json with {secretId, secretKey, token} (TENCENT_MCP_CRED_FILE=/app/creds/credentials.json). Env vars are disabled." +
+            (credWhy ? ` Reason: ${credWhy}.` : ""),
         );
       }
       try {
@@ -798,6 +817,7 @@ async function handleTool(name: string, args: Record<string, any>) {
       const action = String(args.action ?? "");
       const params = (args.params as Record<string, unknown>) ?? {};
       const region = args.region ? String(args.region) : undefined;
+      const version = args.version ? String(args.version) : undefined;
 
       // SQL embedded in DLC/other tasks must be gated before any Tencent call.
       const sqls = extractSqlFromParams(action, params);
@@ -823,7 +843,7 @@ async function handleTool(name: string, args: Record<string, any>) {
             }
             const approval = createApproval(`call_tencent_api ${service}:${action}`, joinedSql, async () => {
               // Approval execute path must also be policy-checked + audited.
-              const result = await checkedCall(service, action, sanitizedParams, region);
+              const result = await checkedCall(service, action, sanitizedParams, region, { version });
               return result.response;
             });
             return fail(
@@ -845,7 +865,7 @@ async function handleTool(name: string, args: Record<string, any>) {
       }
       try {
         // checkedCall does explicit policy decide + structured log + audit.
-        const result = await checkedCall(service, action, sanitizedParams, region);
+        const result = await checkedCall(service, action, sanitizedParams, region, { version });
         return ok(result.response);
       } catch (err) {
         // checkedCall already audited blocked/error.

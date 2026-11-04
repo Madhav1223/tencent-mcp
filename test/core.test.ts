@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Tencent MCP Contributors
 
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -14,6 +14,7 @@ import {
   isApprovalCredentialsConfigured,
   sqlFingerprint,
 } from "../src/approval.js";
+import { credentialFileProblem, getCredentialFileStatus, resolveCredentials } from "../src/sdk.js";
 import { loadMetadata } from "../src/metadata.js";
 import { SafetyPolicy } from "../src/policy.js";
 import { classifySql } from "../src/sqlguard.js";
@@ -112,6 +113,70 @@ test("knowledge entries save, list by status, and promote safely", async () => {
       assert.equal((await listKnowledge("refined")).entries[0]?.name, saved.name);
       assert.match(await readFile(promoted.path, "utf8"), /> status: refined/);
       await assert.rejects(() => promoteKnowledge("../secrets"), /no paths/);
+    });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("credential file status classifies missing, unreadable, invalid JSON, and invalid content", async () => {
+  const root = await mkdtemp(join(tmpdir(), "tencent-mcp-creds-"));
+  try {
+    // Valid file → ok, no problem.
+    const validPath = join(root, "credentials.json");
+    await writeFile(validPath, '{"secretId":"AKID-test","secretKey":"k"}');
+    await withEnvironment({ TENCENT_MCP_CRED_FILE: validPath }, async () => {
+      assert.equal((await resolveCredentials()).secretId, "AKID-test");
+      assert.equal(getCredentialFileStatus()?.state, "ok");
+      assert.equal(credentialFileProblem(), null);
+
+      // Content change (new secretKey) is picked up even within the same mtimeMs.
+      await writeFile(validPath, '{"secretId":"AKID-test","secretKey":"k2"}');
+      assert.equal((await resolveCredentials()).secretKey, "k2");
+
+      // Missing file → classified, resolveCredentials returns empty object.
+      const missingPath = join(root, "absent.json");
+      await withEnvironment({ TENCENT_MCP_CRED_FILE: missingPath }, async () => {
+        assert.deepEqual(await resolveCredentials(), {});
+        assert.equal(getCredentialFileStatus()?.state, "missing");
+        assert.match(credentialFileProblem() ?? "", /does not exist/);
+      });
+
+      // Unreadable file (EACCES) → classified, not "missing".
+      const unreadablePath = join(root, "unreadable.json");
+      await writeFile(unreadablePath, '{"secretId":"AKID","secretKey":"k"}');
+      await chmod(unreadablePath, 0o000);
+      try {
+        await withEnvironment({ TENCENT_MCP_CRED_FILE: unreadablePath }, async () => {
+          assert.deepEqual(await resolveCredentials(), {});
+          assert.equal(getCredentialFileStatus()?.state, "unreadable");
+          assert.match(credentialFileProblem() ?? "", /not readable by the server process/);
+        });
+      } finally {
+        await chmod(unreadablePath, 0o600);
+      }
+
+      // Invalid JSON → classified with detail.
+      const badJsonPath = join(root, "bad.json");
+      await writeFile(badJsonPath, "{not json");
+      await withEnvironment({ TENCENT_MCP_CRED_FILE: badJsonPath }, async () => {
+        assert.deepEqual(await resolveCredentials(), {});
+        assert.equal(getCredentialFileStatus()?.state, "invalid-json");
+        assert.match(credentialFileProblem() ?? "", /not valid JSON/);
+      });
+
+      // Valid JSON but no secretId/secretKey → invalid-content.
+      const noKeysPath = join(root, "nokeys.json");
+      await writeFile(noKeysPath, '{"token":"t"}');
+      await withEnvironment({ TENCENT_MCP_CRED_FILE: noKeysPath }, async () => {
+        assert.deepEqual(await resolveCredentials(), {});
+        assert.equal(getCredentialFileStatus()?.state, "invalid-content");
+        assert.match(credentialFileProblem() ?? "", /lacks valid "secretId"/);
+      });
+
+      // Back to valid → status clears.
+      assert.equal((await resolveCredentials()).secretId, "AKID-test");
+      assert.equal(credentialFileProblem(), null);
     });
   } finally {
     await rm(root, { recursive: true, force: true });

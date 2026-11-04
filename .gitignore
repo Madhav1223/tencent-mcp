@@ -11,3 +11,4 @@ creds/credentials.json
 creds/*.credential
 opencode.json
 .opencode/
+.puku/

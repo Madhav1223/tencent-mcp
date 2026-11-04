@@ -33,6 +33,9 @@ Verify: `call get_caller_identity` via the MCP tool — new `SecretId` appears i
 
 ## Errors
 
-* `Missing Tencent Cloud credentials ... creds/credentials.json` → file absent, not valid JSON, or missing `secretId`/`secretKey`.
+* `Missing credentials ... Reason: the credential file ... does not exist` → file was not visible to the server at the last read. Host file can also briefly disappear mid-edit (editors that save by atomic rename); retry once, and if it persists, restart the container — under Docker Desktop / WSL2 file-sharing, a restart re-syncs the bind mount.
+* `Reason: ... exists but is not readable by the server process (EACCES)` → host file permission/ownership blocks the container user (`tencentmcp`, UID 1000). Make sure the host file is owned by the same UID you run the container with and set `chmod 600`.
+* `Reason: ... is not valid JSON ... may be stale or truncated` → the container saw an incomplete write or a stale Docker-Desktop bind-mount snapshot. Rewrite the file (the `cat >` snippet above) and retry; restart if it persists.
+* `Reason: ... lacks valid "secretId"` → JSON parses but is missing the `secretId`/`secretKey` keys (or the fallback key names).
 
 Never commit `creds/credentials.json` — it is `.gitignored` / `.dockerignore`'d.

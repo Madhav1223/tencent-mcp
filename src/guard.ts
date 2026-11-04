@@ -30,7 +30,7 @@ export async function checkedCall(
   action: string,
   params: Record<string, unknown>,
   region?: string,
-  opts: { readonlyOverride?: boolean; httpTimeout?: number } = {},
+  opts: { readonlyOverride?: boolean; httpTimeout?: number; version?: string } = {},
 ): Promise<CallResult> {
   const policy = getPolicy();
   const logger = getLogger();
@@ -38,7 +38,7 @@ export async function checkedCall(
   const started = Date.now();
 
   logger.info("tencent api request", {
-    request: { service, action, region: region ?? null },
+    request: { service, action, region: region ?? null, version: opts.version ?? null },
     policy: { allow: decision.allow, readonly: decision.readonly, reason: decision.reason },
   });
 
@@ -64,7 +64,9 @@ export async function checkedCall(
       action,
       params,
       region,
-      opts.httpTimeout ? { httpTimeout: opts.httpTimeout } : undefined,
+      opts.httpTimeout || opts.version
+        ? { httpTimeout: opts.httpTimeout, version: opts.version }
+        : undefined,
     );
     await auditCall({
       service,
