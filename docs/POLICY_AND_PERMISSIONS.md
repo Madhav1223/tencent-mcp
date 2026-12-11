@@ -74,29 +74,66 @@ Examples: `cvm:TerminateInstances`, `cos:deleteBucket`, `tke:DeleteCluster`, `cb
 
 E.g., `cos:putBucket`, `cos:putObject`, `cvm:RunInstances`, `vpc:CreateVpc`, `cam:CreateRole`. All blocked with hint: `Add 'service:Action' to TENCENT_MCP_ALLOW_MUTATIONS if intended.`
 
-## How to override (manual step)
+## How to configure
 
-Edit `.env` or `docker-compose.yml` environment:
+Policy is driven by **`config/mutation-profiles.json`** — a plain JSON file bind-mounted into the container. No code change is ever needed to adjust permissions.
 
-```bash
-# single action
-TENCENT_MCP_ALLOW_MUTATIONS=cos:putObject
+### Step 1 — Edit `config/mutation-profiles.json`
 
-# multiple — comma, no spaces needed
-TENCENT_MCP_ALLOW_MUTATIONS=cos:putObject,cos:putBucket,cvm:RunInstances
+Each top-level key is a profile name. Add your own profile anywhere in the file:
 
-# wildcard (all actions for a service) — use sparingly
-TENCENT_MCP_ALLOW_MUTATIONS=cos:*
-
-# combine: keep defaults + add yours (compose already does this)
-TENCENT_MCP_ALLOW_MUTATIONS=wedata:CreateTriggerWorkflowRun,cos:putObject,cos:getObject
-
-# tighten readonly / deny sets (rare)
-TENCENT_MCP_READONLY_PREFIXES=Describe,Get,List,Query
-TENCENT_MCP_DENY_PREFIXES=Delete,Destroy,Terminate,Drop,Remove,Release,Reset,Purge,Stop,Kill,Cancel
+```jsonc
+{
+  "my-team": {
+    "label": "My team — WeData authoring + COS writes",
+    "allowedMutations": [
+      "wedata:CreateWorkflow",
+      "wedata:CreateTask",
+      "cos:putObject",
+      "cos:deleteObject"
+    ]
+    // readonlyPrefixes and denyPrefixes inherit from _defaults when omitted
+  }
+}
 ```
 
-Then `docker compose up -d` (policy is read from env at startup).
+Built-in profiles (shipped in the file, modify freely):
+
+| Profile | What it allows |
+|---|---|
+| `default` | DLC SQL execution only (`CreateTask`, `CreateSparkSessionBatchSQL`, ...). Safe baseline. |
+| `readonly` | Zero mutations. Safest — CI, reporting, audit-only. |
+
+### Step 2 — Set the active profile
+
+In `.env` or `docker-compose.yml`:
+
+```bash
+TENCENT_MCP_PROFILE=my-team
+```
+
+### Step 3 — Restart the container
+
+```bash
+docker compose up -d --force-recreate
+```
+
+> **Why restart?** Policy is baked at startup for auditability — a process boundary makes it clear exactly when a permission change took effect.
+
+The active profile, label, and all resolved lists are shown in startup logs and via the `get_audit_policy` tool.
+
+### Quick one-off (no JSON edit)
+
+For a single extra action without touching the file, use env-var overrides on top of the active profile:
+
+```bash
+# in .env — wins over whatever the profile says
+TENCENT_MCP_ALLOW_MUTATIONS=cos:putObject,cos:deleteObject
+TENCENT_MCP_DENY_PREFIXES=Delete,Destroy,Terminate
+TENCENT_MCP_READONLY_PREFIXES=Describe,Get,List,Query
+```
+
+Then restart. The profile hint in deny-by-default error messages tells you exactly which JSON key to edit if you want to make it permanent.
 
 ## Permissions you must still grant in CAM
 

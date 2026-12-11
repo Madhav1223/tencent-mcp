@@ -36,7 +36,15 @@ services:
       TENCENT_MCP_APPROVAL_USER: "${TENCENT_MCP_APPROVAL_USER:-kali}"
       TENCENT_MCP_APPROVAL_PASSWORD: "${TENCENT_MCP_APPROVAL_PASSWORD:-kali}"
       TENCENTCLOUD_REGION: "${TENCENTCLOUD_REGION:-ap-singapore}"
-      TENCENT_MCP_ALLOW_MUTATIONS: "wedata:CreateWorkflow,wedata:CreateWorkflowFolder,wedata:CreateTask,wedata:CreateTriggerTask,wedata:UpdateTriggerTask,wedata:CreateTriggerWorkflow,wedata:CreateCodeFile,wedata:CreateCodeFolder,wedata:CreateTaskFolder,dlc:CreateTask,wedata:CreateTriggerWorkflowRun,cos:putObjectCopy,cos:deleteObject"
+      # --- Mutation profile ---------------------------------------------------
+      # Profiles are defined in ./config/mutation-profiles.json (bind-mounted ro).
+      # Add your own profile there, change this value, and restart:
+      #   docker compose up -d --force-recreate
+      # Available: default | readonly | <any key you add to mutation-profiles.json>
+      TENCENT_MCP_PROFILE: "${TENCENT_MCP_PROFILE:-default}"
+      TENCENT_MCP_PROFILES_FILE: "/app/config/mutation-profiles.json"
+      # Per-list overrides (blank = use whatever the profile defines):
+      TENCENT_MCP_ALLOW_MUTATIONS: "${TENCENT_MCP_ALLOW_MUTATIONS:-}"
       TENCENT_MCP_READONLY_PREFIXES: "${TENCENT_MCP_READONLY_PREFIXES:-}"
       TENCENT_MCP_DENY_PREFIXES: "${TENCENT_MCP_DENY_PREFIXES:-}"
       TENCENT_MCP_LOKI_ENDPOINT: "http://localhost:3100"

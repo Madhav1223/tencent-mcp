@@ -138,7 +138,28 @@ Rotate atomically — no restart, `get_caller_identity` reflects immediately. Co
 
 ## Safety — deny-by-default, every request logged & policy-checked
 
-Only `Describe/Get/List/Head/Query/...` + allowlisted `dlc:CreateTasks`, `wedata:CreateTriggerWorkflowRun`, `emr:StartJobs` pass. `Delete/Drop/Terminate/...` blocked (`TENCENT_MCP_ALLOW_MUTATIONS` to allow per-service).
+Every call is checked against an active **mutation profile** before reaching Tencent Cloud. Profiles are defined in `config/mutation-profiles.json` (bind-mounted, user-editable). Two profiles are **baked into the image** and always available even without that file:
+
+| Profile              | Mutations allowed                                                             |
+| -------------------- | ----------------------------------------------------------------------------- |
+| `default` _(active)_ | DLC SQL only — `dlc:CreateTask / CreateTaskSync / CreateSparkSessionBatchSQL` |
+| `readonly`           | Zero mutations — read-only actions only                                       |
+
+**Add your own profile** — no code change, no image rebuild:
+
+```jsonc
+// config/mutation-profiles.json
+{
+  "my-team": {
+    "label": "My team — WeData authoring + COS writes",
+    "allowedMutations": ["wedata:CreateWorkflow", "wedata:CreateTask", "cos:putObject"],
+  },
+}
+```
+
+Then set `TENCENT_MCP_PROFILE=my-team` and restart: `docker compose up -d --force-recreate`.
+
+`Delete/Drop/Terminate/...` prefixes are always blocked unless explicitly allowlisted in the active profile.
 
 Dangerous SQL (`INSERT/UPDATE/DELETE/DROP/ALTER/CREATE...`) is blocked — `SHOW CREATE TABLE` is **safe** (display-only). Requires `POST /approvals/:id {"approve":true}` with `TENCENT_MCP_APPROVAL_USER/PASSWORD`.
 

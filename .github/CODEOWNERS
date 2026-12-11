@@ -1,24 +1,21 @@
 # CODEOWNERS — required reviewers for high-risk paths.
-# Add a real GitHub username or team to the right of each rule.
-# Until then, the fallback @mppnp is used. Update before the first public push.
 
 # Default: require review from the maintainer on everything.
-# Remove this line if you prefer to scope ownership narrowly.
-/                   @mppnp
+*                   @Madhav1223
 
 # Release / container surface — these files can ship code to GHCR or build the public image.
-/Dockerfile         @mppnp
-/docker/            @mppnp
-/.dockerignore      @mppnp
-/.github/workflows/release.yml @mppnp
+/Dockerfile         @Madhav1223
+/docker/            @Madhav1223
+/.dockerignore      @Madhav1223
+/.github/workflows/ @Madhav1223
 
 # Safety-critical source — never merge changes here without an explicit review.
-/src/policy.ts      @mppnp
-/src/guard.ts       @mppnp
-/src/approval.ts    @mppnp
-/src/audit.ts       @mppnp
+/src/policy.ts      @Madhav1223
+/src/guard.ts       @Madhav1223
+/src/approval.ts    @Madhav1223
+/src/audit.ts       @Madhav1223
 
 # Governance files.
-/SECURITY.md        @mppnp
-/CODE_OF_CONDUCT.md @mppnp
-/.github/CODEOWNERS @mppnp
+/SECURITY.md        @Madhav1223
+/CODE_OF_CONDUCT.md @Madhav1223
+/.github/CODEOWNERS @Madhav1223

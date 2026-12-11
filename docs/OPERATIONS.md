@@ -40,11 +40,19 @@ Keep the approval endpoint on a private network or behind a TLS reverse proxy.
 
 ## Configuration changes
 
-Restart the container after changing environment variables or policy settings:
+Restart the container after changing environment variables or policy settings.
 
-```bash
-docker compose up -d
-```
+- **If you edited `.env` (e.g. `TENCENT_MCP_PROFILE`)**:
+  ```bash
+  docker compose up -d
+  ```
+  Docker Compose detects the environment variable change and recreates the container with the new configuration.
+
+- **If you edited only a bind-mounted file (e.g. `config/mutation-profiles.json`)**:
+  ```bash
+  docker compose restart
+  ```
+  Since the container definition itself did not change, `restart` restarts the running process so it re-reads the configuration file on boot. (Alternatively, `docker compose up -d --force-recreate` recreates the container from scratch without rebuilding the image).
 
 Metadata and skills are loaded dynamically. The MCP-managed knowledge volume
 stores refined and unrefined notes separately.

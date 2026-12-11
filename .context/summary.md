@@ -39,8 +39,7 @@ every log line is shipped by `src/log.ts::LogShipper`.
 
 ## Design patterns in use
 
-- **Strategy** — `SafetyPolicy` is configurable via env vars
-  (`TENCENT_MCP_*_PREFIXES`, `TENCENT_MCP_ALLOW_MUTATIONS`).
+- **Strategy** — `SafetyPolicy` loads profiles from **`config/mutation-profiles.json`** (user-editable JSON, bind-mounted ro). `TENCENT_MCP_PROFILE` selects the active profile by key name. Env-var overrides (`TENCENT_MCP_*_PREFIXES`, `TENCENT_MCP_ALLOW_MUTATIONS`) win on top of the profile for one-off fine-tuning.
 - **Adapter** — `tencentcloud-sdk-nodejs` and `cos-nodejs-sdk-v5` are wrapped
   behind `src/sdk.ts`.
 - **Composition root** — `src/index.ts` (entrypoint) wires the

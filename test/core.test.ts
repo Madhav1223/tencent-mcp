@@ -63,6 +63,35 @@ test("SafetyPolicy enforces readonly, deny, explicit allowlist, and default deny
   );
 });
 
+test("SafetyPolicy baked-in default profile allows DLC SQL only and fails safe without profiles file", async () => {
+  await withEnvironment(
+    {
+      TENCENT_MCP_PROFILE: "default",
+      TENCENT_MCP_PROFILES_FILE: "/tmp/non-existent-profiles-file-" + Date.now() + ".json",
+      TENCENT_MCP_ALLOW_MUTATIONS: undefined,
+      TENCENT_MCP_READONLY_PREFIXES: undefined,
+      TENCENT_MCP_DENY_PREFIXES: undefined,
+    },
+    async () => {
+      const policy = new SafetyPolicy();
+      assert.equal(policy.profileSource, "built-in");
+      // Readonly operations are allowed
+      assert.equal(policy.decide("dlc", "DescribeTasks").allow, true);
+      assert.equal(policy.decide("cvm", "DescribeInstances").allow, true);
+
+      // DLC SQL execution mutations are allowed
+      assert.equal(policy.decide("dlc", "CreateTask").allow, true);
+      assert.equal(policy.decide("dlc", "CreateTasks").allow, true);
+      assert.equal(policy.decide("dlc", "CreateSparkSessionBatchSQL").allow, true);
+
+      // Other mutations are blocked by default
+      assert.equal(policy.decide("wedata", "CreateWorkflow").allow, false);
+      assert.equal(policy.decide("cos", "putObject").allow, false);
+      assert.equal(policy.decide("cvm", "RunInstances").allow, false);
+    },
+  );
+});
+
 test("approval credentials authenticate and approvals are consumed once", async () => {
   await withEnvironment(
     {

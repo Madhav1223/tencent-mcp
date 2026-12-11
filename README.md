@@ -165,11 +165,20 @@ The image is available from
 Important policy variables:
 
 ```text
+# Pick a profile (file-based or built-in; default = DLC SQL only)
+TENCENT_MCP_PROFILE=default
+
+# One-off override on top of the active profile (CSV)
 TENCENT_MCP_ALLOW_MUTATIONS=service:Action,service:OtherAction
 TENCENT_MCP_DENY_PREFIXES=Delete,Destroy,Terminate
 TENCENT_MCP_APPROVAL_USER=operator
 TENCENT_MCP_APPROVAL_PASSWORD=<strong-secret>
 ```
+
+Profiles are defined in [`config/mutation-profiles.json`](config/mutation-profiles.json)
+(bind-mounted, user-editable). Two profiles are always available without the file:
+`default` (DLC SQL only) and `readonly` (zero mutations).
+Add your own profile to the JSON, set `TENCENT_MCP_PROFILE=<name>`, and restart.
 
 See [POLICY_AND_PERMISSIONS.md](docs/POLICY_AND_PERMISSIONS.md) for the full
 policy reference and [`.env.example`](.env.example) for available settings.
