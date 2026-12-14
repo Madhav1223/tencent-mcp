@@ -197,6 +197,7 @@ Image: `MIT`.
 ## Tags
 
 - `latest` (current build from this repository)
+- `0.3.0` (current documented release)
 - `0.2.0` (previous documented release)
 - `0.1.1` (`c750a1dc`), `0.1.0` (`9615bea`)
 - Pull: `docker pull mppnp/tencent-mcp:latest`

@@ -21,6 +21,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `.github/CODEOWNERS` for high-risk paths (release workflow, Dockerfile,
   `src/policy.ts`, `src/guard.ts`, `src/approval.ts`).
 
+## [0.3.0] - 2026-12-14
+
+### Added
+
+- `download_sql_result` MCP tool: downloads the CSV result of a WeData JDBC
+  SQL (Type21) test run. Callers pass `project_id` plus `task_id`/`record_id`
+  (from `SubmitTaskTestRun`) or a `remote_path`; the result file is resolved
+  and the scoped COS token minted server-side via `wedata:GetCosToken`.
+  Policy-checked and audited like every other Tencent API call.
+- Mutation profiles (`config/mutation-profiles.json`, `TENCENT_MCP_PROFILE`),
+  including the `pipeline-studio` profile used by the WeData pipeline app.
+
+### Changed
+
+- Removed the unreleased `fetch_cos_object` tool (present only in local
+  pre-release builds, never in a tagged release). Callers that used it must
+  switch to `download_sql_result`; no SecretId/SecretKey/token are accepted
+  or exposed anymore.
+
 ## [0.2.0] - 2026-10-04
 
 ### Added

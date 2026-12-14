@@ -87,6 +87,37 @@ const TOOLS: Tool[] = [
     },
   },
   {
+    name: "download_sql_result",
+    description:
+      "Download the CSV result of a WeData JDBC SQL (Type21) test run and return it as text. Provide project_id plus task_id and record_id (from SubmitTaskTestRun) and the result file is resolved automatically, or provide remote_path (the ResultPreviewFilePath) with an optional bucket. The scoped COS download token is minted server-side via wedata GetCosToken — callers never handle SecretId/SecretKey/token. All calls are policy-checked and audited.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        project_id: { type: "string", description: "WeData project id the test run belongs to." },
+        task_id: {
+          type: "string",
+          description: "Type21 task id from SubmitTaskTestRun. Required with record_id when remote_path is omitted.",
+        },
+        record_id: {
+          type: "string",
+          description: "RecordId returned by SubmitTaskTestRun. Required with task_id when remote_path is omitted.",
+        },
+        remote_path: {
+          type: "string",
+          description:
+            "ResultPreviewFilePath of the finished test run. Alternative to task_id/record_id — when given, the record is not looked up.",
+        },
+        bucket: {
+          type: "string",
+          description:
+            "COS bucket holding the result file (default 'wedata-agent-sg-1257305158'; taken from the test-run record when task_id/record_id are given).",
+        },
+        region: { type: "string", description: "Tencent region (default 'ap-singapore')." },
+      },
+      required: ["project_id"],
+    },
+  },
+  {
     name: "run_dlc_sql",
     description:
       "Run a SQL query on Tencent DLC (Data Lake Compute). Safe statements (SELECT, SHOW, DESCRIBE/DESC, EXPLAIN, USE, LIST, WITH) run automatically. Dangerous statements (INSERT, UPDATE, DELETE, TRUNCATE, DROP, ALTER, CREATE, MERGE, GRANT, and other DDL/DML/DCL) require the exact confirmation token confirm=CONFIRM. The SQL is submitted via CreateTask, polled to completion, and (for read queries) the result rows are returned. All calls are audited.",
@@ -529,6 +560,104 @@ function redactArgsForLog(args: Record<string, unknown>): Record<string, unknown
   return out;
 }
 
+async function downloadSqlResult(args: Record<string, any>, toolStarted: number): Promise<string> {
+  const projectId = String(args.project_id ?? "").trim();
+  if (!projectId) {
+    throw new Error("download_sql_result requires a non-empty 'project_id' parameter.");
+  }
+  const region = String(args.region ?? "ap-singapore").trim() || "ap-singapore";
+  const taskId = String(args.task_id ?? "").trim();
+  const recordId = String(args.record_id ?? "").trim();
+  let bucket = String(args.bucket ?? "").trim();
+  let remotePath = String(args.remote_path ?? "").trim();
+
+  if (!remotePath) {
+    if (!taskId || !recordId) {
+      throw new Error(
+        "download_sql_result requires either 'remote_path' or both 'task_id' and 'record_id' (from SubmitTaskTestRun).",
+      );
+    }
+    const recordIdNum = Number(recordId);
+    if (!Number.isFinite(recordIdNum)) {
+      throw new Error(`download_sql_result requires a numeric 'record_id', got '${recordId}'.`);
+    }
+    const rec = await checkedCall(
+      "wedata",
+      "DescribeTestRunningRecord",
+      // RecordIdList elements are int64 — a string is rejected by the API.
+      { ProjectId: projectId, TaskId: taskId, RecordIdList: [recordIdNum] },
+      region,
+      { version: "2021-08-20" },
+    );
+    const data: any = (rec as any).response;
+    const records: any[] = data?.Data ?? [];
+    const sub = records?.[0]?.SubRecordList?.[0];
+    remotePath = String(sub?.ResultPreviewFilePath ?? "").trim();
+    if (!bucket) bucket = String(sub?.BucketName ?? "").trim();
+    if (!remotePath) {
+      throw new Error(
+        `Test run record ${recordId} has no ResultPreviewFilePath yet (still running, or failed — check DescribeTestRunningRecord status).`,
+      );
+    }
+  }
+  if (!bucket) bucket = "wedata-agent-sg-1257305158";
+
+  // Mint the scoped download token server-side; callers never see or
+  // supply SecretId/SecretKey/token.
+  const tok = await checkedCall(
+    "wedata",
+    "GetCosToken",
+    {
+      ProjectId: projectId,
+      BucketName: bucket,
+      RemotePath: remotePath,
+      OriginDomain: "https://wedata.cloud.tencent.com",
+      CrossFlag: false,
+    },
+    region,
+    { version: "2021-08-20" },
+  );
+  const tokData: any = (tok as any).response;
+  const token = tokData?.Token ?? {};
+  const secretId = String(token.SecretId ?? "");
+  const secretKey = String(token.SecretKey ?? "");
+  if (!secretId || !secretKey) {
+    throw new Error(`wedata GetCosToken returned no credentials: ${JSON.stringify(tokData).slice(0, 300)}`);
+  }
+  const tokenRegion = String(tokData?.Region ?? region).trim() || region;
+
+  const COS = (await import("cos-nodejs-sdk-v5")).default;
+  const cos = new COS({
+    SecretId: secretId,
+    SecretKey: secretKey,
+    ...(token.Token ? { SecurityToken: String(token.Token) } : {}),
+  });
+  const body = await new Promise<string>((resolve, reject) => {
+    cos.getObject({ Bucket: bucket, Region: tokenRegion, Key: remotePath }, (err: any, data: any) => {
+      if (err) reject(err);
+      else resolve(data?.Body ? data.Body.toString("utf-8") : "");
+    });
+  });
+  await auditCall({
+    service: "cos",
+    action: "download_sql_result",
+    params: {
+      bucket,
+      remote_path: remotePath,
+      project_id: projectId,
+      task_id: taskId || null,
+      record_id: recordId || null,
+    },
+    region: tokenRegion,
+    allowed: true,
+    readonly: true,
+    reason: "scoped WeData SQL result download (token minted server-side via GetCosToken)",
+    durationMs: Date.now() - toolStarted,
+    outcome: "success",
+  });
+  return body;
+}
+
 async function handleTool(name: string, args: Record<string, any>) {
   // Every MCP tool invocation is explicitly logged (structured) and
   // — for Tencent-affecting tools — policy-checked via checkedCall downstream.
@@ -655,6 +784,14 @@ async function handleTool(name: string, args: Record<string, any>) {
           outcome: "error",
           error: err instanceof Error ? err.message : String(err),
         });
+        return fail(err instanceof Error ? err.message : String(err));
+      }
+    }
+    case "download_sql_result": {
+      try {
+        const body = await downloadSqlResult(args, toolStarted);
+        return { content: [{ type: "text", text: body }] };
+      } catch (err) {
         return fail(err instanceof Error ? err.message : String(err));
       }
     }
@@ -980,7 +1117,7 @@ async function handleTool(name: string, args: Record<string, any>) {
 }
 
 export function createMcpServer(): Server {
-  const server = new Server({ name: "tencent-mcp", version: "0.2.0" }, { capabilities: { tools: {} } });
+  const server = new Server({ name: "tencent-mcp", version: "0.3.0" }, { capabilities: { tools: {} } });
 
   server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: TOOLS }));
 

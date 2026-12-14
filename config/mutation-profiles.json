@@ -49,6 +49,29 @@
     ]
   },
 
+  "pipeline-studio": {
+    "label": "WeData Pipeline Studio — workflow clone + t0/t1/t2 chain creation",
+    "allowedMutations": [
+      "wedata:CreateWorkflow",
+      "wedata:CreateWorkflowFolder",
+      "wedata:CreateTask",
+      "wedata:CreateTaskNew",
+      "wedata:CreateTriggerTask",
+      "wedata:CreateTriggerWorkflow",
+      "wedata:CreateTriggerWorkflowRun",
+      "wedata:CreateTaskFolder",
+      "wedata:CreateCodeFile",
+      "wedata:CreateCodeFolder",
+      "wedata:UpdateTriggerTask",
+      "wedata:UpdateTask",
+      "wedata:UpdateCodeFile",
+      "wedata:SubmitTaskTestRun",
+      "dlc:CreateTask",
+      "cos:putObjectCopy",
+      "cos:deleteObject"
+    ]
+  },
+
   "readonly": {
     "label": "Read-only — zero mutations, safest, CI/reporting/audit environments",
     "allowedMutations": [],

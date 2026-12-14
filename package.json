@@ -1,6 +1,6 @@
 {
   "name": "tencent-mcp",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Unified Tencent Cloud MCP server exposing Tencent Cloud SDK operations as MCP tools",
   "type": "module",
   "bin": {
