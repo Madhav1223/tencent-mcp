@@ -179,6 +179,26 @@ export async function listKnowledge(status?: KnowledgeStatus): Promise<{ base: s
   return { base, entries };
 }
 
+export interface KnowledgeContent extends KnowledgeEntry {
+  content: string;
+}
+
+/** Full content of one listed note (listKnowledge only carries previews).
+ * Lookup goes through the listing, so `name` can never escape the base dir.
+ * Without `status`, a refined note wins over an unrefined namesake. */
+export async function getKnowledge(name: string, status?: KnowledgeStatus): Promise<KnowledgeContent | null> {
+  const clean = name.trim().replace(/\.md$/i, "");
+  if (!clean || clean.includes("/") || clean.includes("\\") || clean.includes("..") || basename(clean) !== clean) {
+    throw new Error("get_knowledge requires a plain note name (no paths).");
+  }
+  const { entries } = await listKnowledge(status);
+  const entry = entries
+    .filter((e) => e.name === clean)
+    .sort((a, b) => Number(a.status === "unrefined") - Number(b.status === "unrefined"))[0];
+  if (!entry) return null;
+  return { ...entry, content: await readFile(entry.path, "utf8") };
+}
+
 export async function promoteKnowledge(name: string): Promise<KnowledgeEntry> {
   const clean = slugify(name);
   if (!clean || clean !== name.toLowerCase().replace(/\.md$/i, "")) {

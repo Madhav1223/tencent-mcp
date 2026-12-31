@@ -19,6 +19,7 @@ import { getMetadataContext } from "./metadata.js";
 import { listSkills } from "./skills.js";
 import { defaultRegion, credentialFileProblem, resolveCredentials } from "./sdk.js";
 import { checkedCall } from "./guard.js";
+import { getKnowledge, listKnowledge, type KnowledgeStatus } from "./knowledge.js";
 
 export interface HttpServerOptions {
   port: number;
@@ -332,6 +333,52 @@ export function startHttpServer(options: HttpServerOptions): Promise<{ close: ()
       return;
     }
 
+    // Dedicated knowledge download: GET /knowledge (list, JSON) and
+    // GET /knowledge/<name> | /knowledge/download?name=<name> (full .md file).
+    // Optional ?status=refined|unrefined; ?format=json returns content as JSON.
+    const kbPath = path.startsWith(`${normalizedBase}/knowledge`) ? path.slice(normalizedBase.length) : path;
+    if (kbPath === "/knowledge" || kbPath.startsWith("/knowledge/")) {
+      if (method !== "GET") {
+        sendJson(res, 405, { error: "method_not_allowed", message: "Use GET." });
+        return;
+      }
+      const statusParam = query.get("status") ?? undefined;
+      if (statusParam !== undefined && statusParam !== "refined" && statusParam !== "unrefined") {
+        sendJson(res, 400, { error: "invalid_status", message: "status must be refined or unrefined." });
+        return;
+      }
+      const status = statusParam as KnowledgeStatus | undefined;
+      const segment = kbPath.slice("/knowledge/".length);
+      let name = segment && segment !== "download" ? decodeURIComponent(segment) : (query.get("name") ?? "");
+      if (!name) {
+        const listed = await listKnowledge(status);
+        sendJson(res, 200, { base: listed.base, entries: listed.entries });
+        return;
+      }
+      let doc;
+      try {
+        doc = await getKnowledge(name, status);
+      } catch (err) {
+        sendJson(res, 400, { error: "invalid_name", message: err instanceof Error ? err.message : String(err) });
+        return;
+      }
+      if (!doc) {
+        sendJson(res, 404, { error: "knowledge_not_found", name });
+        return;
+      }
+      if (query.get("format") === "json" || (req.headers.accept || "").includes("application/json")) {
+        sendJson(res, 200, doc);
+        return;
+      }
+      res.writeHead(200, {
+        "Content-Type": "text/markdown; charset=utf-8",
+        "Content-Disposition": `attachment; filename="${doc.name}.md"`,
+        "Content-Length": Buffer.byteLength(doc.content),
+      });
+      res.end(doc.content);
+      return;
+    }
+
     if (path === "/") {
       const accept = String(req.headers.accept ?? "");
       const endpoints = [
@@ -347,6 +394,17 @@ export function startHttpServer(options: HttpServerOptions): Promise<{ close: ()
           method: "GET",
           path: "/mcp/readme",
           brief: "Agent readme — tools, policy, skills (also /mcp/readme via basePath)",
+        },
+        {
+          method: "GET",
+          path: "/knowledge",
+          brief: "List knowledge-base notes as JSON (?status=refined|unrefined; also /mcp/knowledge)",
+        },
+        {
+          method: "GET",
+          path: "/knowledge/<name>",
+          brief:
+            "Download one listed note as .md (alias /knowledge/download?name=<name>; ?format=json for JSON; also /mcp/knowledge/<name>)",
         },
         {
           method: "POST",

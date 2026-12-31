@@ -18,7 +18,7 @@ import { credentialFileProblem, getCredentialFileStatus, resolveCredentials } fr
 import { loadMetadata } from "../src/metadata.js";
 import { SafetyPolicy } from "../src/policy.js";
 import { classifySql } from "../src/sqlguard.js";
-import { listKnowledge, promoteKnowledge, saveKnowledge } from "../src/knowledge.js";
+import { getKnowledge, listKnowledge, promoteKnowledge, saveKnowledge } from "../src/knowledge.js";
 
 function withEnvironment(values: Record<string, string | undefined>, callback: () => Promise<void>): Promise<void> {
   const previous = new Map<string, string | undefined>();
@@ -142,6 +142,14 @@ test("knowledge entries save, list by status, and promote safely", async () => {
       assert.equal((await listKnowledge("refined")).entries[0]?.name, saved.name);
       assert.match(await readFile(promoted.path, "utf8"), /> status: refined/);
       await assert.rejects(() => promoteKnowledge("../secrets"), /no paths/);
+
+      const doc = await getKnowledge(saved.name);
+      assert.equal(doc?.status, "refined");
+      assert.match(doc?.content ?? "", /Verify health first/);
+      assert.equal((await getKnowledge(`${saved.name}.md`))?.name, saved.name);
+      assert.equal(await getKnowledge(saved.name, "unrefined"), null);
+      assert.equal(await getKnowledge("no-such-note"), null);
+      await assert.rejects(getKnowledge("../secrets"), /no paths/);
     });
   } finally {
     await rm(root, { recursive: true, force: true });
