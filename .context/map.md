@@ -54,7 +54,6 @@ Where things live. Use this to find the right file fast.
 | -------------------------- | -------------------------------------------------------------------------------------- |
 | `workflows/ci.yml`         | Quality gate + gitleaks + Trivy on every push and PR.                                  |
 | `workflows/release.yml`    | GHCR publish on tag push `v*.*.*`.                                                     |
-| `dependabot.yml`           | Weekly npm updates, monthly GitHub Actions updates.                                    |
 | `ISSUE_TEMPLATE/`          | Bug report, feature request, `blank_issues_enabled: false`.                            |
 | `PULL_REQUEST_TEMPLATE.md` | Includes `npm run check` verification.                                                 |
 | `CONTRIBUTING.md`          | `npm run check`, TDD, integration test, security.                                      |

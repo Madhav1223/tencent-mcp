@@ -22,7 +22,7 @@ distributed as a single Docker image (`mppnp/tencent-mcp`).
 - **Container:** Multi-stage Dockerfile (build → runtime), non-root
   `tencentmcp:1000`, `tini` init, OCI labels, `HEALTHCHECK`.
 - **CI:** GitHub Actions — `ci.yml` (quality gate + gitleaks + Trivy),
-  `release.yml` (GHCR publish on tag push), Dependabot weekly.
+  `release.yml` (GHCR publish on tag push). Dependency updates are managed manually.
 
 ## Architecture (one-paragraph mental model)
 
