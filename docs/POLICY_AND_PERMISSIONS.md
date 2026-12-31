@@ -5,9 +5,9 @@ Safety is **deny-by-default** (`src/policy.ts` → `SafetyPolicy.decide()`). Eve
 ## Decision order
 
 1. **Readonly prefix match** → `allow: true (readonly)`.
-2. **Dangerous prefix match** → `blocked`.
-3. **Exact `service:Action` in allowlist** → `allow: true (mutation)`.
-4. **Otherwise** → `blocked` (`deny-by-default`).
+2. **Deny prefix match** → `blocked` — **wins even over the allowlist** below.
+3. **`service:Action` in the active profile's allowlist** → `allow: true (mutation)`. Matching is case-insensitive on the service, exact on the action (a singular/plural variant counts, e.g. `CreateTask` ≈ `CreateTasks`); `service:*` allows every action of a service.
+4. **Otherwise** → `blocked` (`deny-by-default`); the error names the active profile and the JSON key to edit.
 
 Inspect live config: tool `get_audit_policy` or `policy.configSummary()`.
 
@@ -25,34 +25,21 @@ Examples that work out-of-the-box: `cvm:DescribeInstances`, `cos:getBucket`, `cl
 
 Override key: `TENCENT_MCP_READONLY_PREFIXES` (CSV). Only add prefixes you truly need.
 
-### B. Allowlisted mutations — ALREADY allowed
+### B. Allowlisted mutations depend on the active profile
 
-These non-readonly mutations are pre-approved because they are needed for DLC/WeData/EMR/TKE normal operation:
+The active profile is selected by `TENCENT_MCP_PROFILE` (default: `default`).
+`config/mutation-profiles.json` ships three profiles:
 
-```
-dlc:StartRayCluster
-dlc:StartLab
-dlc:SwitchDataEngine
-dlc:CreateTask
-dlc:CreateTasks
-dlc:CreateSparkSessionBatchSQL
-wedata:CreateTriggerWorkflowRun
-emr:StartJobs
-emr:StartSparkSubmitTask
-emr:RunJobFlow
-tke:StartKubeedgeGateway
-tke:StartService
-```
+| Profile           | `allowedMutations`                                                                                                                                                                                                                                                                                                                                                             |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `default`         | `dlc:CreateTask`, `dlc:CreateTasks`, `dlc:CreateTaskSync`, `dlc:CreateSparkSessionBatchSQL` (DLC SQL execution only — also baked into the image)                                                                                                                                                                                                                               |
+| `pipeline-studio` | WeData authoring: `wedata:CreateWorkflow`, `CreateWorkflowFolder`, `CreateTask`, `CreateTaskNew`, `CreateTriggerTask`, `CreateTriggerWorkflow`, `CreateTriggerWorkflowRun`, `CreateTaskFolder`, `CreateCodeFile`, `CreateCodeFolder`, `UpdateTriggerTask`, `UpdateTask`, `UpdateCodeFile`, `SubmitTaskTestRun`; plus `dlc:CreateTask`, `cos:putObjectCopy`, `cos:deleteObject` |
+| `readonly`        | _(none)_ — deny list extended with `Create`, `Update`, `Put`, `Run`, `Start`, `Upload`, `Submit`, `Send`, `Trigger`, `Execute` (also baked into the image)                                                                                                                                                                                                                     |
 
-Plus the compose default extends this with WeData authoring (harmless without IAM):
-
-```
-wedata:CreateWorkflow, wedata:CreateWorkflowFolder, wedata:CreateTask, wedata:CreateTriggerTask,
-wedata:UpdateTriggerTask, wedata:CreateTriggerWorkflow, wedata:CreateCodeFile, wedata:CreateCodeFolder,
-wedata:CreateTaskFolder
-```
-
-Compose sets `TENCENT_MCP_ALLOW_MUTATIONS` to the union above. If you use `docker run` without compose, only the 12 defaults are active.
+Caveat: `cos:deleteObject` starts with the deny prefix `Delete`, so decision
+step 2 blocks it despite the allowlist entry — same for any allowlisted action
+starting with a deny prefix. Override `denyPrefixes` (profile or env) if you
+deliberately need one.
 
 ### C. SQL guard (DLC)
 
@@ -60,7 +47,7 @@ Compose sets `TENCENT_MCP_ALLOW_MUTATIONS` to the union above. If you use `docke
 
 ## 2. Blocked by default — MUST override manually if you want it
 
-### D. Dangerous prefixes — ALWAYS blocked unless explicitly allowlisted
+### D. Dangerous prefixes — ALWAYS blocked (deny wins over the allowlist)
 
 Any action starting with:
 
@@ -68,7 +55,7 @@ Any action starting with:
 Delete, Destroy, Terminate, Drop, Remove, Release, Reset, Purge, Stop, Kill, Cancel, Modify, Renew, Recover, Restart
 ```
 
-Examples: `cvm:TerminateInstances`, `cos:deleteBucket`, `tke:DeleteCluster`, `cbs:DeleteDisks`. **Adding a prefix is not supported — you must allowlist each exact `service:Action`.** Wildcard `service:*` is allowed but discouraged.
+Examples: `cvm:TerminateInstances`, `cos:deleteBucket`, `tke:DeleteCluster`, `cbs:DeleteDisks`. **Adding a prefix is not supported — you must allowlist each exact `service:Action`.** Wildcard `service:*` is allowed but discouraged. Allowlisting alone does **not** unblock a deny-prefixed action: also remove/override the prefix via the profile's `denyPrefixes` or `TENCENT_MCP_DENY_PREFIXES`.
 
 ### E. Other mutations (not readonly, not allowlisted)
 
@@ -86,23 +73,32 @@ Each top-level key is a profile name. Add your own profile anywhere in the file:
 {
   "my-team": {
     "label": "My team — WeData authoring + COS writes",
-    "allowedMutations": [
-      "wedata:CreateWorkflow",
-      "wedata:CreateTask",
-      "cos:putObject",
-      "cos:deleteObject"
-    ]
+    "allowedMutations": ["wedata:CreateWorkflow", "wedata:CreateTask", "cos:putObject", "cos:deleteObject"],
     // readonlyPrefixes and denyPrefixes inherit from _defaults when omitted
-  }
+  },
 }
 ```
 
 Built-in profiles (shipped in the file, modify freely):
 
-| Profile | What it allows |
-|---|---|
-| `default` | DLC SQL execution only (`CreateTask`, `CreateSparkSessionBatchSQL`, ...). Safe baseline. |
-| `readonly` | Zero mutations. Safest — CI, reporting, audit-only. |
+| Profile           | What it allows                                                                                                        |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `default`         | DLC SQL execution only (`CreateTask`, `CreateSparkSessionBatchSQL`, ...). Safe baseline.                              |
+| `pipeline-studio` | WeData workflow authoring + `dlc:CreateTask` + COS copy (see §B). Shipped in the file only — not baked into the code. |
+| `readonly`        | Zero mutations. Safest — CI, reporting, audit-only.                                                                   |
+
+**File vs baked-in:** `default` and `readonly` are also baked into the image
+(`src/policy.ts`), so they work with no file at all. A profile in
+`mutation-profiles.json` wins over a baked-in namesake. If the file is
+**missing**, the server silently falls back to the baked-ins; if it exists but
+is **invalid JSON**, startup fails fast. Selecting an unknown profile also
+fails fast, listing the available names. Point the server at another file
+with `TENCENT_MCP_PROFILES_FILE=/path/to/profiles.json` (compose sets it to
+`/app/config/mutation-profiles.json`).
+
+**Inheritance:** a profile that omits `readonlyPrefixes` / `denyPrefixes`
+inherits them from the file's `_defaults` block (baked-in defaults when no
+file/_defaults). `label` and `allowedMutations` are required per profile.
 
 ### Step 2 — Set the active profile
 
@@ -133,7 +129,11 @@ TENCENT_MCP_DENY_PREFIXES=Delete,Destroy,Terminate
 TENCENT_MCP_READONLY_PREFIXES=Describe,Get,List,Query
 ```
 
-Then restart. The profile hint in deny-by-default error messages tells you exactly which JSON key to edit if you want to make it permanent.
+Then restart. Env overrides **replace** the corresponding profile list when
+set (they do not extend it). The profile hint in deny-by-default error
+messages tells you exactly which JSON key to edit if you want to make it
+permanent, and `get_audit_policy` shows the effective `profile`,
+`profileLabel`, `profileSource` (file path or `built-in`), and final lists.
 
 ## Permissions you must still grant in CAM
 
@@ -145,5 +145,5 @@ Every call → `auditCall` with `allowed`, `readonly`, `reason`, `outcome: succe
 
 ## Workflow extras
 
-- `run_wedata_workflow` needs `wedata:CreateTriggerWorkflowRun` (pre-allowlisted) + reads `wedata:List*`/`GetTaskInstanceLog` (readonly).
+- `run_wedata_workflow` needs `wedata:CreateTriggerWorkflowRun` (allowlisted in `pipeline-studio`) + reads `wedata:List*`/`GetTaskInstanceLog` (readonly).
 - `run_dlc_sql` needs DLC read + `dlc:CreateTasks` + `dlc:DescribeDataEngines`/`DescribeTasks`/`QueryResult`.

@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Corrected mutation-profile docs (`docs/POLICY_AND_PERMISSIONS.md`,
+  `DOCKERHUB_OVERVIEW.md`): deny prefixes win over the allowlist, accurate
+  per-profile allowlists incl. `pipeline-studio`, `_defaults` inheritance,
+  baked-in vs file precedence, and env-override replace semantics.
+- Published `mppnp/tencent-mcp:0.3.0` + `latest` to Docker Hub
+  (digest `sha256:6af132a65cf1…`) including the knowledge download endpoint.
 - Replaced `YOUR_ORG/tencent-mcp` placeholders in `README.md` with the canonical
   `mppnp/tencent-mcp` path.
 - Added SPDX `License-Identifier: MIT` headers across `src/` and `test/`.
@@ -18,6 +24,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - `CHANGELOG.md`, `.editorconfig`, `.nvmrc`, `.context/{goal,summary,map}.md`.
+- Dedicated knowledge download endpoints: `GET /knowledge` (JSON list) and
+  `GET /knowledge/<name>` (full `.md` attachment; alias
+  `/knowledge/download?name=<name>`), with `?status=refined|unrefined` and
+  `?format=json` options — `list_knowledge` only carries previews.
 - `.github/CODEOWNERS` for high-risk paths (release workflow, Dockerfile,
   `src/policy.ts`, `src/guard.ts`, `src/approval.ts`).
 

@@ -5,9 +5,9 @@ description: Download, read, and upload WeData Code Studio files (notebooks, SQL
 
 # WeData Code Studio File Ops — Download / Upload / Read Notebook
 
-Validated 2026-10-09 on prod (`REDACTED-PROJECT-ID`, `ap-singapore`): downloaded
-`/Users/REDACTED-USER.REDACTED.co.th/3p_order/<your-notebook>.ipynb`
-(72,803 chars) + sibling `.sql` (27,605 chars) via MCP `call_tencent_api`.
+Validated against a production WeData project (ProjectId/region redacted —
+use your own): downloaded a folder of notebooks (~73k chars) + sibling `.sql`
+files via MCP `call_tencent_api`.
 
 ## Algorithm: download a Studio folder
 
@@ -30,7 +30,7 @@ Validated 2026-10-09 on prod (`REDACTED-PROJECT-ID`, `ap-singapore`): downloaded
 
 ## Checklist (per job)
 
-- Confirm ProjectId + region (e.g. `REDACTED-PROJECT-ID`, `ap-singapore`).
+- Confirm ProjectId + region for your project.
 - List `/` to confirm connectivity.
 - Walk target subtree only (note: UI `/Workspace` prefix is NOT an API path — API root is `/`, e.g. `/Users/<name>/...`).
 - Download each file with `IncludeContent=true`.

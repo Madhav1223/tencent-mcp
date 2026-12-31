@@ -33,6 +33,8 @@ curl http://127.0.0.1:8000/ # endpoint index
 curl http://127.0.0.1:8000/healthz # {"ok":true}
 curl http://127.0.0.1:8000/sts # STS caller identity (also /health/sts, /healthz?sts=1)
 curl http://127.0.0.1:8000/mcp/readme # agent cold-start briefing
+curl http://127.0.0.1:8000/knowledge # list knowledge-base notes (JSON)
+curl -OJ http://127.0.0.1:8000/knowledge/<note-name> # download one note as .md
 open http://localhost:5000 # Grafana admin / change-me
 
 ````
@@ -46,7 +48,7 @@ docker run --rm -p 127.0.0.1:8000:8000 -p 127.0.0.1:5000:5000 \
   -e TENCENTCLOUD_REGION=ap-singapore --tmpfs /tmp:mode=1777,size=256m mppnp/tencent-mcp:latest
 ````
 
-### `docker-compose.yml` (copy as is)
+### `docker-compose.yml` (copy, then change passwords + region)
 
 ```yaml
 name: tencent-mcp-single
@@ -62,18 +64,21 @@ services:
       TENCENT_MCP_HTTP_PORT: "8000"
       TENCENT_MCP_HTTP_HOST: "0.0.0.0"
       TENCENT_MCP_HTTP_PATH: "/mcp"
+      TENCENT_MCP_PROFILE: "${TENCENT_MCP_PROFILE:-default}"
+      TENCENT_MCP_PROFILES_FILE: "/app/config/mutation-profiles.json"
+      TENCENT_MCP_ALLOW_MUTATIONS: "${TENCENT_MCP_ALLOW_MUTATIONS:-}"
       TENCENT_MCP_CRED_FILE: "/app/creds/credentials.json"
       TENCENT_MCP_METADATA_FILE: "/app/config/metadata.md"
       TENCENT_MCP_SKILLS_DIR: "/app/config/skills"
       TENCENT_MCP_KNOWLEDGE_DIR: "/app/skills"
-      TENCENT_MCP_APPROVAL_USER: "operator"
-      TENCENT_MCP_APPROVAL_PASSWORD: "change-me"
-      TENCENTCLOUD_REGION: "ap-singapore"
+      TENCENT_MCP_APPROVAL_USER: "${TENCENT_MCP_APPROVAL_USER:-operator}"
+      TENCENT_MCP_APPROVAL_PASSWORD: "${TENCENT_MCP_APPROVAL_PASSWORD:-CHANGE-ME-strong-secret}"
+      TENCENTCLOUD_REGION: "${TENCENTCLOUD_REGION:-ap-singapore}" # set your region in .env
       TENCENT_MCP_LOKI_ENDPOINT: "http://localhost:3100"
       TENCENT_MCP_AUDIT_FILE: "/app/logs/audit.ndjson"
       TENCENT_MCP_LOG_FILE: "/app/logs/app.ndjson"
       GF_SECURITY_ADMIN_USER: "admin"
-      GF_SECURITY_ADMIN_PASSWORD: "change-me"
+      GF_SECURITY_ADMIN_PASSWORD: "${GF_SECURITY_ADMIN_PASSWORD:-CHANGE-ME}"
     volumes:
       - ./creds:/app/creds:ro
       - ./config:/app/config:ro
@@ -100,16 +105,18 @@ volumes:
   tencent_mcp_skills:
 ```
 
-| Port   | Endpoint                                                | Purpose                                          |
-| ------ | ------------------------------------------------------- | ------------------------------------------------ |
-| `8000` | `http://localhost:8000/`                                | Index of all endpoints                           |
-| `8000` | `http://localhost:8000/mcp`                             | MCP Streamable HTTP (`mcp-session-id`)           |
-| `8000` | `http://localhost:8000/mcp/readme`                      | Agent readme (markdown/JSON)                     |
-| `8000` | `http://localhost:8000/healthz`                         | Health (`ok, version, time`) + `?sts=1` adds STS |
-| `8000` | `http://localhost:8000/sts`                             | STS `GetCallerIdentity` (also `/health/sts`)     |
-| `8000` | `http://localhost:8000/approvals/:id`                   | Human approval for dangerous SQL (Basic auth)    |
-| `5000` | `http://localhost:5000`                                 | Grafana (dashboards baked in)                    |
-| `3100` | `http://localhost:3100` **internal** (`127.0.0.1 loki`) | Loki (not host-exposed)                          |
+| Port   | Endpoint                                                | Purpose                                                                                      |
+| ------ | ------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `8000` | `http://localhost:8000/`                                | Index of all endpoints                                                                       |
+| `8000` | `http://localhost:8000/mcp`                             | MCP Streamable HTTP (`mcp-session-id`)                                                       |
+| `8000` | `http://localhost:8000/mcp/readme`                      | Agent readme (markdown/JSON)                                                                 |
+| `8000` | `http://localhost:8000/healthz`                         | Health (`ok, version, time`) + `?sts=1` adds STS                                             |
+| `8000` | `http://localhost:8000/sts`                             | STS `GetCallerIdentity` (also `/health/sts`)                                                 |
+| `8000` | `http://localhost:8000/knowledge`                       | List knowledge-base notes, JSON (`?status=refined\|unrefined`)                               |
+| `8000` | `http://localhost:8000/knowledge/:name`                 | Download one note as `.md` (alias `/knowledge/download?name=:name`; `?format=json` for JSON) |
+| `8000` | `http://localhost:8000/approvals/:id`                   | Human approval for dangerous SQL (Basic auth)                                                |
+| `5000` | `http://localhost:5000`                                 | Grafana (dashboards baked in)                                                                |
+| `3100` | `http://localhost:3100` **internal** (`127.0.0.1 loki`) | Loki (not host-exposed)                                                                      |
 
 ---
 
@@ -118,7 +125,7 @@ volumes:
 **OpenCode** (`opencode.json`): `{"mcp":{"tencent-mcp":{"type":"remote","url":"http://localhost:8000/mcp"}}}`
 **Claude Code** (`~/.claude.json`): `{"mcpServers":{"tencent-mcp":{"type":"http","url":"http://localhost:8000/mcp"}}}`
 
-Tools: `list_tencent_services`, `list_service_actions`, `call_tencent_api`, `get_caller_identity`, `get_audit_policy`, `get_metadata_context`, `run_dlc_sql`, `run_wedata_workflow`, `save_knowledge`, `list_knowledge`, `promote_knowledge`
+Tools: `list_tencent_services`, `list_service_actions`, `call_tencent_api`, `get_caller_identity`, `get_audit_policy`, `get_metadata_context`, `run_dlc_sql`, `download_sql_result`, `run_wedata_workflow`, `save_knowledge`, `list_knowledge`, `promote_knowledge`
 
 Health: `GET /` → all endpoints brief (JSON or `text/html`), `GET /healthz`, `GET /sts` — all logged.
 
@@ -138,28 +145,32 @@ Rotate atomically — no restart, `get_caller_identity` reflects immediately. Co
 
 ## Safety — deny-by-default, every request logged & policy-checked
 
-Every call is checked against an active **mutation profile** before reaching Tencent Cloud. Profiles are defined in `config/mutation-profiles.json` (bind-mounted, user-editable). Two profiles are **baked into the image** and always available even without that file:
+Every call is checked against an active **mutation profile** before reaching Tencent Cloud. Profiles are defined in `config/mutation-profiles.json` (bind-mounted, user-editable). Two profiles are **baked into the image** and always available even without that file (a missing file falls back to them; invalid JSON fails startup). A third, `pipeline-studio`, ships in the file:
 
 | Profile              | Mutations allowed                                                             |
 | -------------------- | ----------------------------------------------------------------------------- |
 | `default` _(active)_ | DLC SQL only — `dlc:CreateTask / CreateTaskSync / CreateSparkSessionBatchSQL` |
+| `pipeline-studio`    | WeData workflow authoring + `dlc:CreateTask` + COS copy (shipped in the file) |
 | `readonly`           | Zero mutations — read-only actions only                                       |
 
 **Add your own profile** — no code change, no image rebuild:
 
-```jsonc
-// config/mutation-profiles.json
+```json
 {
   "my-team": {
     "label": "My team — WeData authoring + COS writes",
     "allowedMutations": ["wedata:CreateWorkflow", "wedata:CreateTask", "cos:putObject"],
-  },
+    "denyPrefixes": ["Delete", "Drop", "Modify"],
+    "readonlyPrefixes": ["Describe", "Get", "List"]
+  }
 }
 ```
 
+Only `label` + `allowedMutations` are required; `denyPrefixes` / `readonlyPrefixes` are optional per-profile overrides (omit them to inherit `_defaults`/baked-in lists). No trailing commas — the file is strict JSON.
+
 Then set `TENCENT_MCP_PROFILE=my-team` and restart: `docker compose up -d --force-recreate`.
 
-`Delete/Drop/Terminate/...` prefixes are always blocked unless explicitly allowlisted in the active profile.
+`Delete/Drop/Terminate/...` prefixes are always blocked — the deny list wins even over the allowlist (a deny-prefixed action also needs a `denyPrefixes` override, via the profile or `TENCENT_MCP_DENY_PREFIXES`). Env overrides `TENCENT_MCP_ALLOW_MUTATIONS` / `TENCENT_MCP_READONLY_PREFIXES` / `TENCENT_MCP_DENY_PREFIXES` replace the active profile's lists; `TENCENT_MCP_PROFILES_FILE` points at another profiles file. Full reference: `docs/POLICY_AND_PERMISSIONS.md`.
 
 Dangerous SQL (`INSERT/UPDATE/DELETE/DROP/ALTER/CREATE...`) is blocked — `SHOW CREATE TABLE` is **safe** (display-only). Requires `POST /approvals/:id {"approve":true}` with `TENCENT_MCP_APPROVAL_USER/PASSWORD`.
 
@@ -173,6 +184,7 @@ MCP persists lessons without host mount:
 
 - `save_knowledge {title,content,status=refined|unrefined}` → `/app/skills/refined|unrefined/*.md` (`tencent_mcp_skills` volume, host-editable via `1000` + `664`)
 - `list_knowledge`, `promote_knowledge` (unrefined → refined after validation)
+- **Download over HTTP (no MCP client needed):** `GET /knowledge` lists notes as JSON (`list_knowledge` only carries previews), `GET /knowledge/<name>` returns the full note as a `.md` attachment (alias `/knowledge/download?name=<name>`); `?status=refined|unrefined` filters, `?format=json` (or `Accept: application/json`) returns content as JSON. Also served under `/mcp/knowledge…`.
 - Auto-discovered in `GET /mcp/readme` alongside `config/skills/` (ro, single mount) + `skills/` (repo)
 
 ---
@@ -196,8 +208,8 @@ Image: `MIT`.
 
 ## Tags
 
-- `latest` (current build from this repository)
-- `0.3.0` (current documented release)
+- `latest` — same as `0.3.0` (digest `sha256:6af132a65cf1…`)
+- `0.3.0` — current release (2026-12-31): knowledge download endpoint `GET /knowledge[/<name>]`, `download_sql_result` tool, `run_dlc_sql`, `run_wedata_workflow`, approvals, bundled Grafana/Loki
 - `0.2.0` (previous documented release)
 - `0.1.1` (`c750a1dc`), `0.1.0` (`9615bea`)
 - Pull: `docker pull mppnp/tencent-mcp:latest`
